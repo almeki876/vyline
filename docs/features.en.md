@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-03
 
-This guide brings together the user-facing feature summaries for stable **1.2.3**. See [Getting Started](./start-here.md) for installation. Implementation and live verification against LINE are different things; see the [Capability Matrix](./feature-capabilities.md) for evidence and limitations.
+This guide brings together the user-facing feature summaries for stable **1.2.4**. See [Getting Started](./start-here.md) for installation. Implementation and live verification against LINE are different things; see the [Capability Matrix](./feature-capabilities.md) for evidence and limitations.
 
 ## Accounts and devices
 
@@ -18,7 +18,7 @@ This guide brings together the user-facing feature summaries for stable **1.2.3*
 - Letter Sealing decryption and sending, including keys imported from LINE Desktop. Store keys as secrets.
 - In-chat search, regular expressions, Ctrl+F, URL recognition, copying, and previews.
 - Named mentions, group invitations, group creation, and group settings.
-- Calls are experimental and may depend on LINE-side availability and device limitations.
+- Calls are experimental and may depend on LINE-side availability and device limitations. Voice calls support answering incoming calls, group calls, and video calls.
 - OpenChat / Square is a separately consented Beta. No Square requests are sent before it is enabled. See [OpenChat / Square Beta](./openchat-square.en.md) for current support and unsupported threads, notes, roles, and other features.
 
 ## Media and appearance
