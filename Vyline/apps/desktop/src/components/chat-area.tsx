@@ -28,6 +28,7 @@ import { createChatDayLabels } from "@/lib/chatDayLabels";
 import { advanceUnreadBacklogPages } from "@/lib/unreadBacklogPages";
 import { canDirectCall, directCallHint } from "@/utils/callAllowlist";
 import { MessageBubble } from "@/components/message-bubble";
+import { IncomingCallBanner } from "@/components/incoming-call-banner";
 import { MessageInput } from "@/components/message-input";
 import { ProfileDrawer } from "@/components/profile-drawer";
 import { MemberProfilePopover } from "@/components/member-profile";
@@ -141,7 +142,9 @@ function ChatAreaBase() {
   const announcements = useStore((s) => s.announcements);
   const removeAnnouncement = useStore((s) => s.removeAnnouncement);
 
-  const { call, startCall, endCall, setMuted } = useCall(accountId);
+  const { call, startCall, answerCall, endCall, setMuted } = useCall(accountId);
+  const incomingCall = useStore((s) => s.incomingCall);
+  const dismissIncomingCall = useStore((s) => s.dismissIncomingCall);
   const [callHint, setCallHint] = useState<string | null>(null);
   const [search, setSearch] = useState<{ open: boolean; q: string; index: number }>({
     open: false,
@@ -1064,6 +1067,27 @@ function ChatAreaBase() {
           title={uiText("今日の会話の要約")}
           prompt={agentPrompt}
           onClose={() => setAgentPrompt(null)}
+        />
+      )}
+      {incomingCall && !call && (
+        <IncomingCallBanner
+          name={
+            chats.find((c) => c.id === incomingCall.chatMid)?.name ?? incomingCall.callerMid
+          }
+          glyph={
+            chats.find((c) => c.id === incomingCall.chatMid)?.avatar ?? "?"
+          }
+          color={chats.find((c) => c.id === incomingCall.chatMid)?.color ?? "#888"}
+          imageUrl={chats.find((c) => c.id === incomingCall.chatMid)?.avatarUrl}
+          callType={incomingCall.callType}
+          onAnswer={() =>
+            void answerCall(
+              incomingCall.callMid,
+              incomingCall.callerMid,
+              incomingCall.callType === "video" ? "video" : "voice",
+            )
+          }
+          onDismiss={dismissIncomingCall}
         />
       )}
       {call && (
