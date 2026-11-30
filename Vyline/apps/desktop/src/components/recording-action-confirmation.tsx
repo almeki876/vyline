@@ -1,4 +1,5 @@
 import { ActionDialog } from "@/components/action-dialog";
+import { tr as uiText } from "@/i18n";
 
 const button = "min-h-11 rounded-lg border border-[var(--vy-border)] px-4 text-sm";
 
@@ -22,7 +23,7 @@ export function RecordingActionConfirmation({
       <p className="whitespace-pre-line">{message}</p>
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className={button} onClick={onCancel}>
-          キャンセル
+          {uiText("キャンセル")}
         </button>
         <button
           type="button"

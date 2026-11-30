@@ -1,5 +1,6 @@
 import type { CallRecording, RecordingKind } from "@vyline/types";
 import { RecordingRequestError, type recordingClient } from "../api/recordings";
+import { tr as uiText } from "../i18n";
 import type { ActiveCall } from "./callAllowlist";
 
 export const RECORDING_CONSENT =
@@ -19,15 +20,15 @@ export function recordingHasOtherParticipant(call: ActiveCall | null, selfMid?: 
 }
 export function recordingMime(kind: RecordingKind): string {
   if (typeof MediaRecorder === "undefined")
-    throw new Error("このブラウザーは通話記録に対応していません");
+    throw new Error(uiText("このブラウザーは通話記録に対応していません"));
   const candidates =
     kind === "audio" ? ["audio/mp4;codecs=mp4a.40.2", "audio/mpeg"] : ["video/mp4"];
   const mime = candidates.find((item) => MediaRecorder.isTypeSupported(item));
   if (!mime)
     throw new Error(
       kind === "video"
-        ? "このブラウザーはMP4形式の録画に対応していません"
-        : "このブラウザーはM4A/MP3形式の録音に対応していません",
+        ? uiText("このブラウザーはMP4形式の録画に対応していません")
+        : uiText("このブラウザーはM4A/MP3形式の録音に対応していません"),
     );
   return mime;
 }
@@ -94,7 +95,8 @@ export function recordAndUpload(
         for (let start = 0; start < data.size; start += CHUNK_BYTES) {
           const slice = data.slice(start, start + CHUNK_BYTES);
           const ack = await retry(() => client.append(row.id, offset, slice, controller.signal));
-          if (ack.bytes !== offset + slice.size) throw new Error("記録の保存位置を確認できません");
+          if (ack.bytes !== offset + slice.size)
+            throw new Error(uiText("記録の保存位置を確認できません"));
           offset = ack.bytes;
           progress();
         }
@@ -102,7 +104,7 @@ export function recordAndUpload(
         queuedBytes -= data.size;
       }
     } catch (failure) {
-      error ??= failure instanceof Error ? failure.message : "記録の保存に失敗しました";
+      error ??= failure instanceof Error ? failure.message : uiText("記録の保存に失敗しました");
       discard = true;
       queue.length = 0;
       queuedBytes = 0;
@@ -115,9 +117,10 @@ export function recordAndUpload(
     try {
       recording = await retry(() => client.finish(row.id, durationMs, !!error, controller.signal));
       if (recording.state !== "ready" || recording.error)
-        error ??= recording.error ?? "記録が中断されました。設定の通話記録を確認してください";
+        error ??=
+          recording.error ?? uiText("記録が中断されました。設定の通話記録を確認してください");
     } catch {
-      error ??= "記録の保存完了を確認できません。設定の通話記録を確認してください";
+      error ??= uiText("記録の保存完了を確認できません。設定の通話記録を確認してください");
     }
     clearTimeout(deadline);
     resolve({ recording, error, segmentLimit });
@@ -128,8 +131,8 @@ export function recordAndUpload(
     if (queuedBytes + data.size > QUEUE_BYTES || receivedBytes + data.size > row.maxBytes) {
       error =
         queuedBytes + data.size > QUEUE_BYTES
-          ? "送信待ちの記録が上限を超えたため停止しました"
-          : "記録の保存容量に達したため停止しました";
+          ? uiText("送信待ちの記録が上限を超えたため停止しました")
+          : uiText("記録の保存容量に達したため停止しました");
       discard = true;
       stop();
       return;
@@ -144,7 +147,7 @@ export function recordAndUpload(
     void pump();
   });
   recorder.addEventListener("error", () => {
-    error = "ブラウザーで記録が中断されました";
+    error = uiText("ブラウザーで記録が中断されました");
     stop();
   });
   recorder.addEventListener(
@@ -161,7 +164,7 @@ export function recordAndUpload(
     recorder.start(1000);
     progress();
   } catch {
-    error = "ブラウザーで記録を開始できませんでした";
+    error = uiText("ブラウザーで記録を開始できませんでした");
     stopping = stopped = true;
     release();
     void pump();
@@ -182,7 +185,7 @@ export function recordingStream(
   const context = canvas.getContext("2d", { alpha: false });
   if (!context || !canvas.captureStream) {
     audio.release();
-    throw new Error("このブラウザーは映像の記録に対応していません");
+    throw new Error(uiText("このブラウザーは映像の記録に対応していません"));
   }
   const draw = () => {
     const outputWidth = canvas.width;

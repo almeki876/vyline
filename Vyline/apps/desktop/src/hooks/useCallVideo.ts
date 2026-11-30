@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeCallVideoFrame, encodeCallVideoFrame, type CallVideoState } from "@vyline/types";
+import { tr as uiText } from "@/i18n";
 import { readCallParticipants, type ActiveCall } from "@/utils/callAllowlist";
 
 const EMPTY_VIDEO: CallVideoState = { available: false, localEnabled: false, remoteEnabled: false };
@@ -167,7 +168,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       if (disposed) return;
       if (track) track.needsKey = true;
       metrics.decodeErrors++;
-      setError("映像を再生できませんでした。音声通話は継続します");
+      setError(uiText("映像を再生できませんでした。音声通話は継続します"));
     };
     const closeTrack = (id: string, reason: string) => {
       const track = tracks.get(id);
@@ -281,7 +282,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
           }
           if (message.type === "video-keyframe") forceKeyRef.current = true;
           if (message.type === "video-error") {
-            setError(message.error || "カメラを切り替えられませんでした");
+            setError(message.error || uiText("カメラを切り替えられませんでした"));
             setBusy(false);
             pendingRef.current = null;
             stopCamera();
@@ -375,7 +376,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       setRemoteImages(new Set());
       setBusy(false);
       pendingRef.current = null;
-      setError("映像接続が切断されました。音声通話は継続します");
+      setError(uiText("映像接続が切断されました。音声通話は継続します"));
     };
     const heartbeat = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
@@ -413,7 +414,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
     setError(undefined);
     try {
       if (!globalThis.VideoEncoder || !navigator.mediaDevices?.getUserMedia) {
-        throw new Error("このブラウザはビデオ通話に対応していません");
+        throw new Error(uiText("このブラウザはビデオ通話に対応していません"));
       }
       const width = 1280;
       const height = 720;
@@ -462,7 +463,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       }
       if (!config) {
         metrics.encoderUnsupported++;
-        throw new Error("このブラウザではVP8映像を送信できません");
+        throw new Error(uiText("このブラウザではVP8映像を送信できません"));
       }
       const outputWidth = config.width ?? width;
       const outputHeight = config.height ?? height;
@@ -483,7 +484,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       streamRef.current = stream;
       metrics.cameraSuccesses++;
       const preview = localRef.current;
-      if (!preview) throw new Error("プレビューを表示できませんでした");
+      if (!preview) throw new Error(uiText("プレビューを表示できませんでした"));
       preview.srcObject = stream;
       stage = "preview_play";
       await preview.play();
@@ -491,7 +492,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       if (attempt !== attemptRef.current) return;
       const canvas = new OffscreenCanvas(outputWidth, outputHeight);
       const context = canvas.getContext("2d");
-      if (!context) throw new Error("カメラ映像を準備できませんでした");
+      if (!context) throw new Error(uiText("カメラ映像を準備できませんでした"));
       let sentFrames = 0;
       let lastTime = 0;
       let lastKeyTime = 0;
@@ -503,7 +504,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
           metrics.encoderErrors++;
           stopCamera();
           setBusy(false);
-          setError("映像の送信を停止しました。音声通話は継続します");
+          setError(uiText("映像の送信を停止しました。音声通話は継続します"));
           if (ws.readyState === WebSocket.OPEN)
             ws.send(JSON.stringify({ type: "video", enabled: false }));
         },
@@ -613,10 +614,10 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       if (stage === "preview_play") metrics.previewPlayFailures++;
       setError(
         cause instanceof DOMException && cause.name === "NotAllowedError"
-          ? "カメラの使用が許可されていません"
+          ? uiText("カメラの使用が許可されていません")
           : cause instanceof Error
             ? cause.message
-            : "カメラを開始できませんでした",
+            : uiText("カメラを開始できませんでした"),
       );
     }
   }, [video.available, call?.state, stopCamera]);

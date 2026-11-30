@@ -5,6 +5,7 @@ import type {
   RecordingPathSuggestions,
   RecordingTarget,
 } from "@vyline/types";
+import { tr as uiText } from "../i18n";
 import { captureBackendFetch } from "./client";
 
 export type RecordingSettingsResponse = {
@@ -48,14 +49,14 @@ export function recordingClient(owner: string) {
           : AbortSignal.timeout(20_000),
       });
     } catch {
-      throw new RecordingRequestError("記録をサーバーに送信できませんでした");
+      throw new RecordingRequestError(uiText("記録をサーバーに送信できませんでした"));
     }
     const data = await response.json().catch(() => null);
     if (!response.ok || data?.ok !== true)
       throw new RecordingRequestError(
         typeof data?.error === "string"
           ? data.error
-          : `記録の処理に失敗しました（HTTP ${response.status}）`,
+          : uiText("記録の処理に失敗しました（HTTP {{status}}）", { status: response.status }),
         response.status,
       );
     return data;

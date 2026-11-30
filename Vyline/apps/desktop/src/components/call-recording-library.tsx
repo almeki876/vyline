@@ -5,6 +5,7 @@ import {
   recordingFileUrl,
   type RecordingSettingsResponse,
 } from "@/api/recordings";
+import { tr as uiText } from "@/i18n";
 import { useStore } from "@/lib/store";
 import { startSerialPoll } from "@/lib/serialPoll";
 import { RecordingActionConfirmation } from "./recording-action-confirmation";
@@ -12,7 +13,11 @@ import { RecordingSettings } from "./recording-settings";
 
 export function CallRecordingLibrary() {
   const owner = useStore((state) => state.accountId);
-  return owner ? <Library key={owner} owner={owner} /> : <p>アカウントにログインしてください。</p>;
+  return owner ? (
+    <Library key={owner} owner={owner} />
+  ) : (
+    <p>{uiText("アカウントにログインしてください。")}</p>
+  );
 }
 function Library({ owner }: { owner: string }) {
   const client = useMemo(() => recordingClient(owner), [owner]);
@@ -80,7 +85,9 @@ function Library({ owner }: { owner: string }) {
         pauseWhenHidden: true,
         onError: (failure) => {
           if (!cancelled)
-            setError(failure instanceof Error ? failure.message : "一覧を更新できませんでした");
+            setError(
+              failure instanceof Error ? failure.message : uiText("一覧を更新できませんでした"),
+            );
         },
       },
     );
@@ -95,7 +102,7 @@ function Library({ owner }: { owner: string }) {
     try {
       await work();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "記録を処理できませんでした");
+      setError(failure instanceof Error ? failure.message : uiText("記録を処理できませんでした"));
     } finally {
       setBusy(false);
     }
@@ -103,9 +110,9 @@ function Library({ owner }: { owner: string }) {
   const button =
     "inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--vy-border)] px-3 text-sm disabled:opacity-40";
   return (
-    <section aria-label="保存した通話記録" className="space-y-5">
+    <section aria-label={uiText("保存した通話記録")} className="space-y-5">
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">通話記録</h2>
+        <h2 className="text-lg font-semibold">{uiText("通話記録")}</h2>
         <button
           type="button"
           className={button}
@@ -116,11 +123,11 @@ function Library({ owner }: { owner: string }) {
             })
           }
         >
-          一覧を更新
+          {uiText("一覧を更新")}
         </button>
       </header>
       <p className="text-sm text-[var(--vy-text-dim)]">
-        このアカウントで記録した通話です。録音・録画は通話画面から開始できます。
+        {uiText("このアカウントで記録した通話です。録音・録画は通話画面から開始できます。")}
       </p>
       {settings && <RecordingSettings initial={settings} client={client} reload={loadSettings} />}
       {error && (
@@ -129,10 +136,10 @@ function Library({ owner }: { owner: string }) {
         </p>
       )}
       {loading ? (
-        <p role="status">記録を読み込んでいます…</p>
+        <p role="status">{uiText("記録を読み込んでいます…")}</p>
       ) : !items.length ? (
         <p role="status" className="py-6 text-sm text-[var(--vy-text-dim)]">
-          まだ通話記録はありません。
+          {uiText("まだ通話記録はありません。")}
         </p>
       ) : (
         <ul className="divide-y divide-[var(--vy-border)]">
@@ -140,54 +147,65 @@ function Library({ owner }: { owner: string }) {
             <li key={item.id} data-native-kind="section" className="space-y-3 py-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="break-words text-sm font-semibold">{item.title || "通話記録"}</h3>
+                  <h3 className="break-words text-sm font-semibold">
+                    {item.title || uiText("通話記録")}
+                  </h3>
                   <p className="mt-1 text-xs text-[var(--vy-text-dim)]">
                     {new Date(item.createdAt).toLocaleString("ja-JP")} ·{" "}
-                    {item.kind === "video" ? "録画" : "録音"}
+                    {item.kind === "video" ? uiText("録画") : uiText("録音")}
                   </p>
                 </div>
                 <span className="shrink-0 text-xs">
                   {item.state === "recording"
-                    ? "記録中"
+                    ? uiText("記録中")
                     : item.state === "interrupted"
-                      ? "中断"
-                      : "保存済み"}
+                      ? uiText("中断")
+                      : uiText("保存済み")}
                 </span>
               </div>
               <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--vy-text-dim)]">
                 <span>
-                  {Math.floor(item.durationMs / 60_000)}分{Math.floor(item.durationMs / 1000) % 60}
-                  秒 · {(item.bytes / 1024 ** 2).toFixed(1)} MiB
+                  {uiText("{{minutes}}分{{seconds}}秒 · {{size}} MiB", {
+                    minutes: Math.floor(item.durationMs / 60_000),
+                    seconds: Math.floor(item.durationMs / 1000) % 60,
+                    size: (item.bytes / 1024 ** 2).toFixed(1),
+                  })}
                 </span>
                 {" · "}
                 <span>
                   {item.expiresAt === null
-                    ? "無期限"
-                    : `保存期限 ${new Date(item.expiresAt).toLocaleDateString("ja-JP")}`}
+                    ? uiText("無期限")
+                    : uiText("保存期限 {{date}}", {
+                        date: new Date(item.expiresAt).toLocaleDateString("ja-JP"),
+                      })}
                 </span>
                 {" · "}
                 <span>
                   {settings?.targets.find((target) => target.id === item.targetId)?.name ??
-                    "標準ストレージ"}
+                    uiText("標準ストレージ")}
                 </span>
               </p>
               {item.transfer && (
                 <p className="text-xs text-[var(--vy-text-dim)]">
                   {item.transfer === "complete"
-                    ? "WebDAV転送済み"
+                    ? uiText("WebDAV転送済み")
                     : item.transfer === "pending"
-                      ? "WebDAVへ転送待ち・転送中（サーバー内にも保持）"
-                      : "WebDAVへの転送に失敗しました。サーバー内の記録は保持されています。"}
+                      ? uiText("WebDAVへ転送待ち・転送中（サーバー内にも保持）")
+                      : uiText(
+                          "WebDAVへの転送に失敗しました。サーバー内の記録は保持されています。",
+                        )}
                 </p>
               )}
               {item.state === "interrupted" && (
                 <p className="text-xs text-[var(--vy-text-dim)]">
-                  保存できた部分のみ残っています。終了処理が完了していない場合は再生できないことがあります。
+                  {uiText(
+                    "保存できた部分のみ残っています。終了処理が完了していない場合は再生できないことがあります。",
+                  )}
                 </p>
               )}
               {item.state !== "recording" && item.bytes > 0 && (
                 <details>
-                  <summary className="cursor-pointer py-3 text-sm">再生</summary>
+                  <summary className="cursor-pointer py-3 text-sm">{uiText("再生")}</summary>
                   {item.kind === "video" ? (
                     <video
                       className="max-h-96 w-full rounded-lg bg-black"
@@ -195,7 +213,7 @@ function Library({ owner }: { owner: string }) {
                       playsInline
                       preload="none"
                       src={recordingFileUrl(owner, item.id)}
-                      aria-label={`${item.title}の録画`}
+                      aria-label={uiText("{{title}}の録画", { title: item.title })}
                     />
                   ) : (
                     <audio
@@ -203,7 +221,7 @@ function Library({ owner }: { owner: string }) {
                       controls
                       preload="none"
                       src={recordingFileUrl(owner, item.id)}
-                      aria-label={`${item.title}の録音`}
+                      aria-label={uiText("{{title}}の録音", { title: item.title })}
                     />
                   )}
                 </details>
@@ -211,7 +229,7 @@ function Library({ owner }: { owner: string }) {
               <div className="flex flex-wrap gap-2">
                 {item.state !== "recording" && item.bytes > 0 && (
                   <a className={button} href={recordingFileUrl(owner, item.id, true)} download>
-                    ダウンロード
+                    {uiText("ダウンロード")}
                   </a>
                 )}
                 {item.transfer === "error" && (
@@ -226,7 +244,7 @@ function Library({ owner }: { owner: string }) {
                       })
                     }
                   >
-                    WebDAVへ再送
+                    {uiText("WebDAVへ再送")}
                   </button>
                 )}
                 <button
@@ -235,7 +253,7 @@ function Library({ owner }: { owner: string }) {
                   disabled={busy || item.state === "recording"}
                   onClick={() => setRecordingToDelete(item)}
                 >
-                  記録を削除
+                  {uiText("記録を削除")}
                 </button>
               </div>
             </li>
@@ -249,14 +267,17 @@ function Library({ owner }: { owner: string }) {
           disabled={busy}
           onClick={() => void run(() => load(cursor))}
         >
-          以前の記録を読み込む
+          {uiText("以前の記録を読み込む")}
         </button>
       )}
       {recordingToDelete && (
         <RecordingActionConfirmation
-          title="通話記録を削除"
-          message={`「${recordingToDelete.title || "通話記録"}」を完全に削除しますか？ WebDAV上のコピーも削除され、元に戻せません。`}
-          confirmLabel="完全に削除"
+          title={uiText("通話記録を削除")}
+          message={uiText(
+            "「{{title}}」を完全に削除しますか？ WebDAV上のコピーも削除され、元に戻せません。",
+            { title: recordingToDelete.title || uiText("通話記録") },
+          )}
+          confirmLabel={uiText("完全に削除")}
           danger
           onConfirm={() => {
             const item = recordingToDelete;
