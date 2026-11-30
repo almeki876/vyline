@@ -1,4 +1,6 @@
 > このガイドは tqmane/vyline フォークの「Android Docker 完全構築ガイド」を移植したものです（出典: <https://docs-vyline.tqmane.dev/docs/android-complete/>）。イメージ参照は本リポジトリのビルド（ghcr.io/almeki876/vyline）に合わせて置き換えてあります。
+>
+> **Samsung 製端末（stock カーネル）をお使いの方へ**: Galaxy SCV43 のように Docker / Podman が動作しないカーネル向けの chroot 運用ガイドと運用スクリプト（Magisk モジュール）は、別リポジトリ [almeki876/vyline-galaxy](https://github.com/almeki876/vyline-galaxy) に移設しました → [Vyline-Android-Samsung-Chroot-Guide-ja.md](https://github.com/almeki876/vyline-galaxy/blob/main/Vyline-Android-Samsung-Chroot-Guide-ja.md)
 
 # Vyline を Android 上の Docker で動かすための完全構築ガイド
 
