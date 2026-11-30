@@ -7,8 +7,8 @@
 
 import { UPDATE_NOTES } from "./store";
 
-const REPO_OWNER = "nezumi0627";
-const REPO_NAME = "Vyline";
+const REPO_OWNER = "almeki876";
+const REPO_NAME = "vyline";
 const RELEASES_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases`;
 const UPDATE_CHECK_TIMEOUT_MS = 8_000;
 const UPDATE_CHECK_CACHE_MS = 5 * 60_000;
