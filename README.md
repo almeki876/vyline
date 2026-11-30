@@ -59,6 +59,7 @@ VylineはLINEのトークを送受信・管理するオープンソースクラ�
 | Linux x64 | [tar.gz](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-linux-x64-1.2.6.tar.gz)。Bun不要 | [Linux](docs/install/linux.md) |
 | macOS | [Apple Silicon ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-macos-arm64-1.2.6.zip) / [Intel ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-macos-x64-1.2.6.zip) | [macOS](docs/install/macos.md) |
 | Docker / Web | amd64 / arm64のサーバーで動かす | [Docker](docs/install/docker.md) |
+| Android（Galaxy・root） | 純正カーネル向けの chroot 運用（Magisk モジュール） | [vyline-galaxy](https://github.com/almeki876/vyline-galaxy) |
 
 コマンドから始めるなら、Windows・macOS・Linuxで共通の **Bun + vyl CLI** が使えます。[vylを登録して起動する](docs/install/cli.md)
 

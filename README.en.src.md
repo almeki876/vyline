@@ -56,6 +56,7 @@ See the [Feature Guide](docs/features.en.md) for descriptions and limitations an
 | Linux x64 | [tar.gz](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-linux-x64-1.2.6.tar.gz). No Bun installation required | [Linux](docs/install/linux.md) |
 | macOS | [Apple Silicon ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-macos-arm64-1.2.6.zip) / [Intel ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-macos-x64-1.2.6.zip) | [macOS](docs/install/macos.md) |
 | Docker / Web | Run on an amd64 or arm64 server | [Docker](docs/install/docker.md) |
+| Android (Galaxy, rooted) | chroot-based hosting for stock kernels (Magisk module) | [vyline-galaxy](https://github.com/almeki876/vyline-galaxy) |
 
 For a command-first setup, the **Bun + vyl CLI** works the same on Windows, macOS, and Linux. [Register and start vyl](docs/install/cli.md)
 
