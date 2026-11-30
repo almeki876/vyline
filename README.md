@@ -93,3 +93,8 @@ Vylineのロゴ・アイコンを制作してくださった [@yuz-mc](https://g
 ## ライセンス
 
 ソフトウェア本体はMIT（[LICENSE](LICENSE)）、ロゴ・アイコン素材は別途CC BY 4.0（[`logo/LICENCE`](logo/LICENCE)）です。
+
+## Thanks
+
+- [@nezumi0627](https://github.com/nezumi0627) さん — Vyline の原作者。本リポジトリは nezumi0627/vyline をベースにしており、日々の開発とメンテナンスに深く感謝します。
+- [@tqmane](https://github.com/tqmane) さん — tqmane/vyline フォークの作者。通話接続の修正をはじめとするフォーク側の改良を本リポジトリへ移植させていただきました。ありがとうございます。

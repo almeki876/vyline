@@ -90,3 +90,8 @@ Thank you to [@yuz-mc](https://github.com/yuz-mc) for creating Vyline's logo and
 ## License
 
 The software is MIT licensed ([LICENSE](LICENSE)); logo and icon assets are separately licensed under CC BY 4.0 ([`logo/LICENCE`](logo/LICENCE)).
+
+## Thanks
+
+- [@nezumi0627](https://github.com/nezumi0627) — the original author of Vyline. This repository is based on nezumi0627/vyline; thank you for creating and maintaining it.
+- [@tqmane](https://github.com/tqmane) — author of the tqmane/vyline fork. Improvements from the fork, starting with the call-connection fixes, were ported into this repository. Thank you.
