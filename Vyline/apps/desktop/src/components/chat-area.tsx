@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useStore, displayName, shouldMaskStreamerAvatars, type Message } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useCall } from "@/hooks/useCall";
+import { useCallRecording } from "@/hooks/useCallRecording";
 import { useCallVideo } from "@/hooks/useCallVideo";
 import { api } from "@/api/client";
 import { useVirtualList, type VirtualRow } from "@/hooks/useVirtualList";
@@ -143,8 +144,10 @@ function ChatAreaBase() {
   const announcements = useStore((s) => s.announcements);
   const removeAnnouncement = useStore((s) => s.removeAnnouncement);
 
-  const { call, startCall, answerCall, endCall, setMuted } = useCall(accountId);
+  const { call, startCall, answerCall, endCall, setMuted, getRecordingAudioTap, beforeMediaCleanupRef } =
+    useCall(accountId);
   const callVideo = useCallVideo(accountId, call);
+  const selfMid = useStore((s) => s.self.mid);
   const incomingCall = useStore((s) => s.incomingCall);
   const dismissIncomingCall = useStore((s) => s.dismissIncomingCall);
   const [callHint, setCallHint] = useState<string | null>(null);
@@ -169,6 +172,20 @@ function ChatAreaBase() {
   );
 
   const canCallOrGroup = !!chat && !chat.isSelf && canStartCall(chat.id, "voice");
+
+  const callTitle = chat ? displayName(chat, streamerMode) : "";
+  const recording = useCallRecording({
+    accountId,
+    call,
+    selfMid,
+    title: callTitle,
+    getAudio: getRecordingAudioTap,
+    beforeMediaCleanupRef,
+    getTiles: () => [
+      { name: "自分", image: callVideo.localRef.current },
+      { name: callTitle, image: callVideo.remoteRef.current },
+    ],
+  });
 
   // グループ通話状態（通話中バッジ）— 15s ポーリング
   useEffect(() => {
@@ -1114,6 +1131,7 @@ function ChatAreaBase() {
             error={call.error}
             onClose={() => void handleEndCall()}
             onMutedChange={setMuted}
+            recording={recording}
             video={{
               localRef: callVideo.localRef,
               remoteRef: callVideo.remoteRef,

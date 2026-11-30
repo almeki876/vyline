@@ -59,6 +59,7 @@ function revokeBlobUrl(value?: string): void {
 import { Toggle, Avatar } from "@/components/vy-ui";
 import { PremiumBadge } from "@/components/premium-badge";
 import { VyThemePanel } from "@/components/vy-theme-panel";
+import { CallRecordingLibrary } from "@/components/call-recording-library";
 import {
   IconArrowLeft,
   IconEye,
@@ -73,6 +74,7 @@ import {
   IconTrash,
   IconDownload,
   IconUpdate,
+  IconMic,
 } from "@/components/icons";
 import { takeSettingsSection } from "@/lib/settingsSection";
 
@@ -87,6 +89,7 @@ type Section =
   | "updates"
   | "advanced"
   | "subdevices"
+  | "recordings"
   | "storage"
   | "backup"
   | "info"
@@ -131,6 +134,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { key: "advanced", label: "詳細・復元", icon: <IconChevron size={18} /> },
       { key: "subdevices", label: "サブデバイス", icon: <IconSettings size={18} /> },
+      { key: "recordings", label: "通話記録", icon: <IconMic size={18} /> },
       { key: "storage", label: "ストレージ", icon: <IconHardDrive size={18} /> },
       { key: "backup", label: "VylineBackup", icon: <IconDownload size={18} /> },
     ],
@@ -735,6 +739,8 @@ export function SettingsSections() {
               {section === "advanced" && <AdvancedSection />}
 
               {section === "subdevices" && <SubdevicesSection />}
+
+              {section === "recordings" && <CallRecordingLibrary />}
 
               {section === "storage" && <StorageSection />}
 

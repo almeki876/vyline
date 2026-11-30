@@ -1,7 +1,9 @@
 import { tr as uiText } from "@/i18n";
 import { useEffect, useState, type RefObject } from "react";
 import { Avatar } from "@/components/vy-ui";
+import { CallRecordingControls } from "@/components/call-recording-controls";
 import { IconPhone, IconVideo, IconMic, IconMicOff } from "@/components/icons";
+import type { useCallRecording } from "@/hooks/useCallRecording";
 import type { CallUiState } from "@/utils/callAllowlist";
 
 export interface CallVideoUi {
@@ -54,6 +56,7 @@ export function CallOverlay({
   onClose,
   onMutedChange,
   video,
+  recording,
 }: {
   kind: "voice" | "video";
   name: string;
@@ -65,6 +68,7 @@ export function CallOverlay({
   onClose: () => void;
   onMutedChange?: (muted: boolean) => void;
   video?: CallVideoUi;
+  recording?: ReturnType<typeof useCallRecording>;
 }) {
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -138,6 +142,12 @@ export function CallOverlay({
           )}
         </div>
       </div>
+
+      {recording && (
+        <div className="relative flex w-full justify-center">
+          <CallRecordingControls recording={recording} connected={connected} />
+        </div>
+      )}
 
       <div className="relative flex items-center gap-5">
         <button

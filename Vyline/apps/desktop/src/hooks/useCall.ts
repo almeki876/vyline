@@ -45,10 +45,25 @@ export function useCall(accountId: string | null) {
   const micProcessorRef = useRef<ScriptProcessorNode | null>(null);
   const playbackTimeRef = useRef(0);
   const mutedRef = useRef(false);
+  const playbackBusRef = useRef<GainNode | null>(null);
+  const recordingMixRef = useRef<GainNode | null>(null);
+  const beforeMediaCleanupRef = useRef<(() => void) | null>(null);
 
   const micStartedRef = useRef(false);
 
+  const getPlaybackBus = useCallback((ctx: AudioContext): GainNode => {
+    if (!playbackBusRef.current || playbackBusRef.current.context !== ctx) {
+      const bus = ctx.createGain();
+      bus.connect(ctx.destination);
+      playbackBusRef.current = bus;
+    }
+    return playbackBusRef.current;
+  }, []);
+
   const cleanupMedia = useCallback(() => {
+    beforeMediaCleanupRef.current?.();
+    playbackBusRef.current = null;
+    recordingMixRef.current = null;
     micStartedRef.current = false;
     micProcessorRef.current?.disconnect();
     micProcessorRef.current = null;
@@ -128,11 +143,11 @@ export function useCall(accountId: string | null) {
     audioBuf.copyToChannel(floats, 0);
     const src = ctx.createBufferSource();
     src.buffer = audioBuf;
-    src.connect(ctx.destination);
+    src.connect(getPlaybackBus(ctx));
     const t = Math.max(ctx.currentTime, playbackTimeRef.current);
     src.start(t);
     playbackTimeRef.current = t + audioBuf.duration;
-  }, []);
+  }, [getPlaybackBus]);
 
   const connectWs = useCallback(
     (sessionId: string, accId: string) => {
@@ -271,7 +286,59 @@ export function useCall(accountId: string | null) {
     mutedRef.current = muted;
   }, []);
 
+  const getRecordingAudioTap = useCallback(() => {
+    if (recordingMixRef.current) throw new Error("既に音声を記録中です");
+    const ctx = (audioCtxRef.current ??= new AudioContext({ sampleRate: 48000 }));
+    const mix = ctx.createGain();
+    mix.gain.value = 0.5; // Headroom for microphone + the remote playback mix.
+    const destination = ctx.createMediaStreamDestination();
+    destination.channelCount = 1;
+    destination.channelCountMode = "explicit";
+    mix.connect(destination);
+    recordingMixRef.current = mix;
+    const bus = getPlaybackBus(ctx);
+    bus.connect(mix);
+    const micSource = micStreamRef.current
+      ? ctx.createMediaStreamSource(micStreamRef.current)
+      : null;
+    micSource?.connect(mix);
+    return {
+      stream: destination.stream,
+      release() {
+        // A finalized old recording must never disconnect a new call's graph.
+        if (recordingMixRef.current === mix) {
+          recordingMixRef.current = null;
+          try {
+            micSource?.disconnect(mix);
+          } catch {
+            /* Already disconnected on hangup. */
+          }
+          try {
+            bus.disconnect(mix);
+          } catch {
+            /* Already disconnected on hangup. */
+          }
+        }
+        try {
+          mix.disconnect();
+        } catch {
+          /* Already disconnected on hangup. */
+        }
+        destination.stream.getTracks().forEach((track) => track.stop());
+      },
+    };
+  }, [getPlaybackBus]);
+
   useEffect(() => () => cleanupMedia(), [cleanupMedia]);
 
-  return { call, startCall, answerCall, endCall, setMuted, isInCall: call?.state === "in-call" };
+  return {
+    call,
+    startCall,
+    answerCall,
+    endCall,
+    setMuted,
+    getRecordingAudioTap,
+    beforeMediaCleanupRef,
+    isInCall: call?.state === "in-call",
+  };
 }
