@@ -94,7 +94,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
     if (!sessionId || !accountId) return;
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(
-      `${scheme}://${location.hostname}:3001/line/${encodeURIComponent(accountId)}/call/ws?sessionId=${encodeURIComponent(sessionId)}&media=video`,
+      `${scheme}://${location.host}/line/${encodeURIComponent(accountId)}/call/ws?sessionId=${encodeURIComponent(sessionId)}&media=video`,
     );
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;

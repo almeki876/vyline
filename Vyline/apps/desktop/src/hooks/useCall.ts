@@ -9,9 +9,13 @@ import { useStore } from "@/lib/store";
 import type { ActiveCall, CallUiState } from "@/utils/callAllowlist";
 import { readCallParticipants } from "@/utils/callAllowlist";
 
+// 通話 WS はページを配信した同一オリジンへ接続する（本番は backend が
+// frontend と WS を同一ポートで配信する。開発時は Vite の /line プロキシが
+// backend へ中継する）。ポートを固定すると本番で接続先が存在せず、
+// 音声・映像どちらの WS も確立しない。
 const WS_BASE =
   typeof location !== "undefined"
-    ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:3001`
+    ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`
     : "ws://localhost:3001";
 
 const PCM_FRAME_BYTES = 1920; // 960 samples × 2 @ 48kHz mono 20ms

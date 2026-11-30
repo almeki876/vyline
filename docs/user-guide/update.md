@@ -2,7 +2,7 @@
 
 最終更新: 2026-11-03
 
-**安定版: 1.2.5** — [リリース一覧と各 OS の配布物](https://github.com/almeki876/vyline/releases/tag/v1.2.5)
+**安定版: 1.2.6** — [リリース一覧と各 OS の配布物](https://github.com/almeki876/vyline/releases/tag/v1.2.6)
 
 ## ソースから実行している場合
 
@@ -26,12 +26,12 @@ bun run update
 > `git pull` で競合が出た場合はローカル変更がないか確認してください。
 > 設定・データ（`Vyline/backend/data/`）は git 管理外なので更新で失われません。
 
-ソースから安定版 1.2.5 を使う場合は、最初に `git checkout v1.2.5` でタグを選びます。タグ上では `bun run update` を使わず、次の安定版へ移るときに新しいタグへ切り替えてください。
+ソースから安定版 1.2.6 を使う場合は、最初に `git checkout v1.2.6` でタグを選びます。タグ上では `bun run update` を使わず、次の安定版へ移るときに新しいタグへ切り替えてください。
 
 ## Docker の場合
 
 ```bash
-export VYLINE_IMAGE=ghcr.io/almeki876/vyline:v1.2.5
+export VYLINE_IMAGE=ghcr.io/almeki876/vyline:v1.2.6
 docker compose pull
 docker compose up -d
 ```

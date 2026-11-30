@@ -99,7 +99,7 @@ export function UiCatalogPage() {
               description="通常・エラー・無効・長文を同じ寸法系で比較。"
             >
               <div className="space-y-3">
-                <TextField defaultValue="nezumi0627" aria-label="通常入力" />
+                <TextField defaultValue="almeki876" aria-label="通常入力" />
                 <TextField
                   invalid
                   defaultValue="invalid-value"

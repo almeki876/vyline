@@ -615,11 +615,11 @@ function messagePreview(m: Message): string {
 
 export const UPDATE_NOTES = {
   version: PRODUCT_VERSION,
-  title: `Vyline ${PRODUCT_VERSION} — 多言語対応の完成と内部整備`,
+  title: `Vyline ${PRODUCT_VERSION} — 通話の接続修正と更新確認の参照先変更`,
   items: [
-    "通話の録画まわりなど、1.2.4 で追加した画面が全11言語で表示されるようになりました",
-    "MCP の基盤を整備しました（使えるツールと動作は変わりません）",
-    "ドキュメントとリリースノートの案内を最新の状態にそろえました",
+    "通話（音声・ビデオ）が接続できない問題を修正しました",
+    "更新確認が本リポジトリ（almeki876/vyline）のリリースを見るようになりました",
+    "Galaxy（Samsung）端末向けの chroot 運用ガイドを追加しました",
   ],
 };
 

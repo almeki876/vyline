@@ -23,7 +23,6 @@
   "7. 同意と改訂": "7. Vereinbarung und Überarbeitung",
   "7日": "7 Tage",
   "@": "@",
-  "@nezum1n1um": "@nezum1n1um",
   "@でメンション": "@Erwähnung",
   "AI coding agent · opencode.ai/go": "KI-Coding-Agent · opencode.ai/go",
   "AIでこの人との会話を要約": "Fassen Sie das Gespräch mit dieser Person mithilfe von KI zusammen",
@@ -156,7 +155,6 @@
   "main": "Haupt",
   "manifestと改ざん検知用ハッシュを含めます": "Schließen Sie Manifest- und Manipulationserkennungs-Hash ein",
   "naver_line": "naver_line",
-  "nezumi0627": "nezumi0627",
   "rem": "rem",
   "warn": "warnen",
   "you@example.com": "you@example.com",
@@ -1113,5 +1111,6 @@
   "映像接続が切断されました。音声通話は継続します": "Die Videoverbindung wurde getrennt. Der Sprachanruf läuft weiter.",
   "映像の送信を停止しました。音声通話は継続します": "Das Senden des Videos wurde gestoppt. Der Sprachanruf läuft weiter.",
   "カメラの使用が許可されていません": "Die Verwendung der Kamera ist nicht erlaubt",
-  "カメラを開始できませんでした": "Die Kamera konnte nicht gestartet werden"
+  "カメラを開始できませんでした": "Die Kamera konnte nicht gestartet werden",
+  "almeki876": "almeki876"
 }

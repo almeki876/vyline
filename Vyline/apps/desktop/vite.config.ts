@@ -39,6 +39,12 @@ export default defineConfig({
         target: process.env.VYLINE_BACKEND_URL ?? "http://127.0.0.1:3001",
         timeout: 60_000,
       },
+      // 通話 WS は同一オリジン (/line/...) へ接続するため、開発時は backend へ
+      // WebSocket ごと中継する。本番では backend が同一ポートで配信する。
+      "/line": {
+        target: process.env.VYLINE_BACKEND_URL ?? "http://127.0.0.1:3001",
+        ws: true,
+      },
     },
   },
 });

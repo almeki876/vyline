@@ -5,8 +5,8 @@ import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const OWNER = "nezumi0627";
-const REPO = "Vyline";
+const OWNER = "almeki876";
+const REPO = "vyline";
 const RELEASES_API = `https://api.github.com/repos/${OWNER}/${REPO}/releases`;
 const MAX_INSTALLER_BYTES = 150 * 1024 * 1024;
 const VERSION =
