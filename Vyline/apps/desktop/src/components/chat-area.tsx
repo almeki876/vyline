@@ -209,12 +209,20 @@ function ChatAreaBase() {
         setCallHint(uiText(directCallHint()));
         return;
       }
+      // 発信前の確認（フォーク版で好評だった誤発信防止フロー）
+      const confirmed = window.confirm(
+        uiText("「{{name}}」に{{kind}}で発信しますか？", {
+          name: displayName(chat, streamerMode),
+          kind: kind === "video" ? uiText("ビデオ通話") : uiText("音声通話"),
+        }),
+      );
+      if (!confirmed) return;
       setCallHint(null);
       // グループで既に通話が始まっている場合は「参加」として接続する
       const joinOnly = chat.id.startsWith("c") && groupCallOnline;
       await startCall(chat.id, kind, joinOnly);
     },
-    [accountId, canCallOrGroup, chat, groupCallOnline, startCall],
+    [accountId, canCallOrGroup, chat, groupCallOnline, startCall, streamerMode],
   );
 
   const handleEndCall = useCallback(async () => {

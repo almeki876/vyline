@@ -261,13 +261,33 @@ export function MemberProfilePopover({ chat }: { chat: Chat }) {
               icon={<IconPhone size={18} />}
               label={uiText("音声通話")}
               disabled={!canCall || Boolean(call)}
-              onClick={() => void startCall(member.id, "voice")}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    uiText("「{{name}}」に{{kind}}で発信しますか？", {
+                      name,
+                      kind: uiText("音声通話"),
+                    }),
+                  )
+                )
+                  void startCall(member.id, "voice");
+              }}
             />
             <MiniAction
               icon={<IconVideo size={18} />}
               label={uiText("ビデオ通話")}
               disabled={!canCall || Boolean(call)}
-              onClick={() => void startCall(member.id, "video")}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    uiText("「{{name}}」に{{kind}}で発信しますか？", {
+                      name,
+                      kind: uiText("ビデオ通話"),
+                    }),
+                  )
+                )
+                  void startCall(member.id, "video");
+              }}
             />
           </div>
 

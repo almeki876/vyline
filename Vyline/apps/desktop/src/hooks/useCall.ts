@@ -75,7 +75,10 @@ export function useCall(accountId: string | null) {
   }, [accountId, call?.sessionId, cleanupMedia]);
 
   const startMicPipeline = useCallback((ws: WebSocket) => {
-    if (!navigator.mediaDevices?.getUserMedia) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCall((prev) => (prev ? { ...prev, error: "マイクを使用できません" } : prev));
+      return;
+    }
     void (async () => {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -99,8 +102,17 @@ export function useCall(accountId: string | null) {
       };
       source.connect(processor);
       processor.connect(ctx.destination);
-    })().catch(() => {
-      /* mic optional */
+    })().catch((error) => {
+      // マイク権限の拒否を無言で飲み込まず、通話画面に理由を表示する
+      const denied = error instanceof DOMException && error.name === "NotAllowedError";
+      setCall((prev) =>
+        prev
+          ? {
+              ...prev,
+              error: denied ? "マイクの使用が許可されていません" : "マイクを開始できませんでした",
+            }
+          : prev,
+      );
     });
   }, []);
 
@@ -172,6 +184,11 @@ export function useCall(accountId: string | null) {
       };
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: "ping" }));
+        // マイク権限の要求を通話開始直後に行い、許可ダイアログを早めに出す
+        if (!micStartedRef.current) {
+          micStartedRef.current = true;
+          startMicPipeline(ws);
+        }
       };
     },
     [playRemotePcm, startMicPipeline],
