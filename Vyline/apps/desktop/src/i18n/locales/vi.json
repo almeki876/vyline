@@ -23,7 +23,6 @@
   "7. 同意と改訂": "7. Thỏa thuận và sửa đổi",
   "7日": "7 ngày",
   "@": "@",
-  "@nezum1n1um": "@nezum1n1um",
   "@でメンション": "@đề cập đến",
   "AI coding agent · opencode.ai/go": "Tác nhân mã hóa AI · opencode.ai/go",
   "AIでこの人との会話を要約": "Tóm tắt cuộc trò chuyện với người này bằng AI",
@@ -156,7 +155,6 @@
   "main": "chính",
   "manifestと改ざん検知用ハッシュを含めます": "Bao gồm bảng kê khai và hàm băm phát hiện giả mạo",
   "naver_line": "naver_line",
-  "nezumi0627": "nezumi0627",
   "rem": "rem",
   "warn": "cảnh báo",
   "you@example.com": "bạn@example.com",
@@ -1113,5 +1111,6 @@
   "映像接続が切断されました。音声通話は継続します": "Kết nối video đã bị ngắt. Cuộc gọi thoại vẫn tiếp tục.",
   "映像の送信を停止しました。音声通話は継続します": "Đã dừng gửi video. Cuộc gọi thoại vẫn tiếp tục.",
   "カメラの使用が許可されていません": "Không được phép sử dụng camera",
-  "カメラを開始できませんでした": "Không thể khởi động camera"
+  "カメラを開始できませんでした": "Không thể khởi động camera",
+  "almeki876": "almeki876"
 }

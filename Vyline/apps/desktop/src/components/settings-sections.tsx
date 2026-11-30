@@ -2975,7 +2975,7 @@ function InfoSection() {
         {/* author */}
         <div className="border-t border-[var(--vy-border)] px-5 py-3">
           <p className="text-xs font-medium text-[var(--vy-text-dim)]">{uiText("作者")}</p>
-          <p className="mt-1 text-sm font-semibold">{uiText("nezumi0627")}</p>
+          <p className="mt-1 text-sm font-semibold">{uiText("almeki876")}</p>
         </div>
 
         {/* links */}
@@ -2983,7 +2983,7 @@ function InfoSection() {
           <p className="mb-3 text-xs font-medium text-[var(--vy-text-dim)]">{uiText("リンク")}</p>
           <div className="space-y-2">
             <a
-              href="https://github.com/nezumi0627"
+              href="https://github.com/almeki876"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-[var(--vy-surface-2)]"
@@ -2993,39 +2993,7 @@ function InfoSection() {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{uiText("GitHub")}</p>
-                <p className="truncate text-xs text-[var(--vy-text-dim)]">{uiText("nezumi0627")}</p>
-              </div>
-              <span className="text-xs text-[var(--vy-text-dim)]">{uiText("↗")}</span>
-            </a>
-            <a
-              href="https://x.com/nezum1n1um"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-[var(--vy-surface-2)]"
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1d9bf0] text-base text-white">
-                {uiText("𝕏")}{" "}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">{uiText("X (Twitter)")}</p>
-                <p className="truncate text-xs text-[var(--vy-text-dim)]">
-                  {uiText("@nezum1n1um")}
-                </p>
-              </div>
-              <span className="text-xs text-[var(--vy-text-dim)]">{uiText("↗")}</span>
-            </a>
-            <a
-              href="https://discord.com/users/879525928261255199"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-[var(--vy-surface-2)]"
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#5865f2] text-base text-white">
-                {uiText("DC")}{" "}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">{uiText("Discord")}</p>
-                <p className="truncate text-xs text-[var(--vy-text-dim)]">{uiText("nezumi0627")}</p>
+                <p className="truncate text-xs text-[var(--vy-text-dim)]">{uiText("almeki876")}</p>
               </div>
               <span className="text-xs text-[var(--vy-text-dim)]">{uiText("↗")}</span>
             </a>

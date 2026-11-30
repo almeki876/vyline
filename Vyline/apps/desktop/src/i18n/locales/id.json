@@ -23,7 +23,6 @@
   "7. 同意と改訂": "7. Kesepakatan dan Revisi",
   "7日": "7 hari",
   "@": "@",
-  "@nezum1n1um": "@nezum1n1um",
   "@でメンション": "@sebutan",
   "AI coding agent · opencode.ai/go": "Agen pengkodean AI · opencode.ai/go",
   "AIでこの人との会話を要約": "Ringkas percakapan dengan orang ini menggunakan AI",
@@ -156,7 +155,6 @@
   "main": "utama",
   "manifestと改ざん検知用ハッシュを含めます": "Sertakan hash deteksi manifes dan tamper",
   "naver_line": "naver_line",
-  "nezumi0627": "nezumi0627",
   "rem": "rem",
   "warn": "memperingatkan",
   "you@example.com": "kamu@example.com",
@@ -1113,5 +1111,6 @@
   "映像接続が切断されました。音声通話は継続します": "Koneksi video terputus. Panggilan suara berlanjut.",
   "映像の送信を停止しました。音声通話は継続します": "Pengiriman video dihentikan. Panggilan suara berlanjut.",
   "カメラの使用が許可されていません": "Penggunaan kamera tidak diizinkan",
-  "カメラを開始できませんでした": "Tidak dapat memulai kamera"
+  "カメラを開始できませんでした": "Tidak dapat memulai kamera",
+  "almeki876": "almeki876"
 }
