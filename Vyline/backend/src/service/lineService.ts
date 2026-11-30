@@ -85,6 +85,7 @@ import {
   decryptLetterSealingMessage,
   prefetchDmPeerKeysForMessages,
   invalidatePeerPubCache,
+  invalidateSelfKeyCache,
   LETTER_SEALING_CONTENT_TYPE,
   downloadObsMessageBytes as vylineDownloadObs,
   wrapSession,
@@ -395,7 +396,8 @@ const groupKeyWarmFailed = new Set<string>();
 /** warm 進行中。同時呼び出しの重複を防ぐ */
 const groupKeyWarmInflight = new Map<string, Promise<void>>();
 /** DM 公開鍵キャッシュ掃除を msg ごとに繰り返さない */
-const dmPubKeyCleared = new Set<string>();
+const dmPubKeyCleared = new Map<string, number>();
+const DM_PUBKEY_CLEAR_COOLDOWN_MS = 60_000;
 
 function e2eeChatCacheKey(accountId: string, chatMid: string): string {
   return `${accountId}:${chatMid}`;
@@ -627,9 +629,12 @@ async function decryptE2EEMessageSafe(
       const peerKeyId = isSelf ? receiverKeyId : senderKeyId;
       const groupKeyId = isGroupLike ? groupKeyIdFromMessage(msg) : null;
       try {
+        const selfKeyId = isSelf ? senderKeyId : receiverKeyId;
+        if (selfKeyId !== null) invalidateSelfKeyCache(client, selfKeyId);
         if (!isGroupLike) {
           const clearKey = e2eeChatCacheKey(accountId, chatMid);
-          if (!dmPubKeyCleared.has(clearKey)) {
+          const now = Date.now();
+          if ((dmPubKeyCleared.get(clearKey) ?? 0) + DM_PUBKEY_CLEAR_COOLDOWN_MS <= now) {
             if (peerMid.startsWith("u") && peerKeyId !== null) {
               invalidatePeerPubCache(client, peerMid, peerKeyId);
               await client.base.storage.delete(peerPubCacheKey(peerMid, peerKeyId));
@@ -641,7 +646,7 @@ async function decryptE2EEMessageSafe(
             if (peerMid.startsWith("u") && receiverKeyId !== null) {
               invalidatePeerPubCache(client, peerMid, receiverKeyId);
             }
-            dmPubKeyCleared.add(clearKey);
+            dmPubKeyCleared.set(clearKey, now);
           }
         } else {
           if (senderKeyId !== null) {
@@ -4538,8 +4543,8 @@ interface SendMessageOptions {
  *
  * @vyline/protocol の encryptLetterSealingMessage で自前に暗号化した chunks を
  * 直接 sendMessage に渡す (プロトコルスタック標準の「e2ee:true を渡して内部で再帰的に
- * encrypt-then-resend する」実装には依存しない)。失敗した場合は sender key
- * ローテート → プレーンテキストの順にフォールバックする。
+ * encrypt-then-resend する」実装には依存しない)。鍵更新は LINE の復旧コードに従い、
+ * 平文は相手側の非対応またはサーバー指示が確認できた場合に限る。
  */
 function protocolErrorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -4547,7 +4552,18 @@ function protocolErrorText(error: unknown): string {
   const data = (error as { data?: unknown }).data;
   if (!data || typeof data !== "object") return message;
   const fields = data as { code?: unknown; reason?: unknown };
-  const code = typeof fields.code === "string" ? fields.code : "";
+  // LINE は復旧コードを InternalError.data.code に数値で返すことがある。
+  // 名前へ変換しておかないと E2EE_UPDATE_SENDER_KEY 等の判定をすり抜ける。
+  const numericCodeName =
+    typeof fields.code === "number"
+      ? {
+          5: "NOT_FOUND",
+          83: "E2EE_UPDATE_SENDER_KEY",
+          98: "E2EE_RETRY_PLAIN",
+          99: "E2EE_RECREATE_GROUP_KEY",
+        }[fields.code]
+      : undefined;
+  const code = typeof fields.code === "string" ? fields.code : (numericCodeName ?? "");
   const reason = typeof fields.reason === "string" ? fields.reason : "";
   return [message, code, reason].filter(Boolean).join(" ");
 }
@@ -4579,6 +4595,16 @@ function isRetryPlainError(error: unknown): boolean {
   const errMsg = protocolErrorText(error);
   const lower = errMsg.toLowerCase();
   return errMsg.includes("E2EE_RETRY_PLAIN") || lower.includes("member settings off");
+}
+
+/**
+ * 平文フォールバックが許されるのは、サーバーが E2EE_RETRY_PLAIN を返した場合か、
+ * 1:1 で相手が E2EE 非対応と判明した場合のみ。グループで安易に平文へ落とすと
+ * 暗号化ポリシーを破るため、それ以外のエラーは呼び出し側で投げ直す。
+ */
+function canRetryPlainSend(chatMid: string, error: unknown): boolean {
+  const isGroup = chatMid.startsWith("c") || chatMid.startsWith("r");
+  return isRetryPlainError(error) || (!isGroup && protocolErrorText(error).includes("Not support E2EE"));
 }
 
 /**
@@ -4641,11 +4667,7 @@ const noE2eePeers = new Set<string>();
 
 function markNoE2eePeer(accountId: string, chatMid: string, error: unknown): void {
   const errMsg = protocolErrorText(error);
-  if (
-    errMsg.includes("Not support E2EE") ||
-    errMsg.includes("NoE2EEKey") ||
-    errMsg.includes("E2EE_RETRY_PLAIN")
-  ) {
+  if (canRetryPlainSend(chatMid, error) || errMsg.includes("NoE2EEKey")) {
     noE2eePeers.add(e2eeChatCacheKey(accountId, chatMid));
   }
 }
@@ -4800,6 +4822,7 @@ export async function sendMessage(
           const status = await ensureValidE2EEIdentity(client, {
             forceNewSenderKey: true,
           });
+          invalidateSelfKeyCache(client);
           log.info({ accountId, ...status }, "E2EE sender key rotated");
           const sent = await tryE2eeSend();
           return await finish(sent, true);
@@ -4854,6 +4877,11 @@ export async function sendMessage(
 
       // グループ鍵再作成が必要なのに失敗した場合は plain に落とさない（暗号化ポリシー）
       if (isGroupKeyRecreateError(err) || isMissingGroupKeyError(err)) {
+        throw err;
+      }
+
+      // 平文フォールバックはサーバー指示か 1:1 の非対応が確認できた場合のみ
+      if (!canRetryPlainSend(chatMid, err)) {
         throw err;
       }
 
@@ -5015,6 +5043,10 @@ export async function sendMedia(
             await ensureGroupKeyReadyForSend(client, accountId, chatMid);
           }
         } catch (err) {
+          // 鍵が存在しないグループは E2EE 未使用として plain が従来仕様。
+          // それ以外の失敗を平文で握り潰さない（サーバー指示がある場合のみ許可）。
+          if (!canRetryPlainSend(chatMid, err) && !isMissingGroupKeyError(err)) throw err;
+          markNoE2eePeer(accountId, chatMid, err);
           log.warn(
             { accountId, chatMid, err: err instanceof Error ? err.message : String(err) },
             "group E2EE key setup failed — sending media as plain",
@@ -5074,6 +5106,7 @@ export async function sendMedia(
           );
           try {
             await ensureValidE2EEIdentity(client, { forceNewSenderKey: true });
+            invalidateSelfKeyCache(client);
             await tryUpload();
             log.info(
               { accountId, chatMid, mediaType, size: binary.byteLength, rotated: true },
@@ -5184,6 +5217,8 @@ export async function sendMediaBatch(
             await ensureGroupKeyReadyForSend(client, accountId, chatMid);
           }
         } catch (err) {
+          if (!canRetryPlainSend(chatMid, err) && !isMissingGroupKeyError(err)) throw err;
+          markNoE2eePeer(accountId, chatMid, err);
           log.warn(
             { accountId, chatMid, err: err instanceof Error ? err.message : String(err) },
             "group E2EE key setup failed — sending media batch as plain",
@@ -5374,6 +5409,7 @@ export async function sendMediaBatch(
             );
             try {
               await ensureValidE2EEIdentity(client, { forceNewSenderKey: true });
+              invalidateSelfKeyCache(client);
               const message = await tryUpload();
               previousMessageId = message.id;
               count++;
