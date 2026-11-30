@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
+import { tr as uiText } from "@/i18n";
 import { useStore } from "@/lib/store";
 import type { ActiveCall, CallUiState } from "@/utils/callAllowlist";
 import { readCallParticipants } from "@/utils/callAllowlist";
@@ -91,7 +92,7 @@ export function useCall(accountId: string | null) {
 
   const startMicPipeline = useCallback((ws: WebSocket) => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCall((prev) => (prev ? { ...prev, error: "マイクを使用できません" } : prev));
+      setCall((prev) => (prev ? { ...prev, error: uiText("マイクを使用できません") } : prev));
       return;
     }
     void (async () => {
@@ -124,7 +125,9 @@ export function useCall(accountId: string | null) {
         prev
           ? {
               ...prev,
-              error: denied ? "マイクの使用が許可されていません" : "マイクを開始できませんでした",
+              error: denied
+                ? uiText("マイクの使用が許可されていません")
+                : uiText("マイクを開始できませんでした"),
             }
           : prev,
       );
@@ -263,7 +266,7 @@ export function useCall(accountId: string | null) {
       });
       const res = await api.line
         .callAnswer(accountId, callMid)
-        .catch(() => ({ ok: false as const, error: "応答に失敗しました" }));
+        .catch(() => ({ ok: false as const, error: uiText("応答に失敗しました") }));
       if (!res.ok || !("session" in res) || !res.session) {
         const errMsg = !res.ok && "error" in res ? res.error : "call answer failed";
         setCall(null);
@@ -290,7 +293,7 @@ export function useCall(accountId: string | null) {
   }, []);
 
   const getRecordingAudioTap = useCallback(() => {
-    if (recordingMixRef.current) throw new Error("既に音声を記録中です");
+    if (recordingMixRef.current) throw new Error(uiText("既に音声を記録中です"));
     const ctx = (audioCtxRef.current ??= new AudioContext({ sampleRate: 48000 }));
     const mix = ctx.createGain();
     mix.gain.value = 0.5; // Headroom for microphone + the remote playback mix.

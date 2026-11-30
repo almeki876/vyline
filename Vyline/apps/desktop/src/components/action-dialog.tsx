@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { IconClose } from "@/components/icons";
+import { tr as uiText } from "@/i18n";
 
 // Ported from tqmane's ActionDialog. tqmane also supports presentation inside
 // its native controller surface (useControllerPresentation); nezumi has no
@@ -58,7 +59,7 @@ export function ActionDialog({
           <button
             type="button"
             onClick={close}
-            aria-label="閉じる"
+            aria-label={uiText("閉じる")}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded text-[var(--vy-text-dim)] hover:bg-[var(--vy-surface-2)]"
           >
             <IconClose size={16} />

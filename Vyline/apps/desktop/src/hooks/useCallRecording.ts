@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { RecordingKind } from "@vyline/types";
 import { recordingClient } from "@/api/recordings";
+import { tr as uiText } from "@/i18n";
 import { useStore } from "@/lib/store";
 import type { ActiveCall } from "@/utils/callAllowlist";
 import {
@@ -161,14 +162,14 @@ export function useCallRecording(input: Input) {
           .getState()
           .showNotice(
             result.error ??
-              "通話記録を保存しました。設定の「通話記録」から再生・ダウンロードできます",
+              uiText("通話記録を保存しました。設定の「通話記録」から再生・ダウンロードできます"),
           );
     } catch (error) {
       if (latest.current.scope === current.scope) {
         setAutomaticState(false);
         setStatus({
           state: "error",
-          error: error instanceof Error ? error.message : "記録を開始できませんでした",
+          error: error instanceof Error ? error.message : uiText("記録を開始できませんでした"),
         });
       }
     } finally {

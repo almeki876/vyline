@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { RecordingPathSuggestions } from "@vyline/types";
 import type { recordingClient, RecordingSettingsResponse } from "@/api/recordings";
+import { tr as uiText } from "@/i18n";
 
 export function RecordingPathInput({
   value,
@@ -38,7 +39,10 @@ export function RecordingPathInput({
               prefix: value,
               items: [],
               truncated: false,
-              error: error instanceof Error ? error.message : "保存先の候補を取得できませんでした",
+              error:
+                error instanceof Error
+                  ? error.message
+                  : uiText("保存先の候補を取得できませんでした"),
             });
         },
       );
@@ -52,7 +56,7 @@ export function RecordingPathInput({
   return (
     <div className="space-y-2">
       <label htmlFor={id} className="block text-sm">
-        サーバー内の絶対パス
+        {uiText("サーバー内の絶対パス")}
       </label>
       <input
         ref={input}
@@ -71,7 +75,7 @@ export function RecordingPathInput({
       {current && result.items.length > 0 && (
         <ul
           id={`${id}-paths`}
-          aria-label="フォルダー候補"
+          aria-label={uiText("フォルダー候補")}
           className="max-h-44 overflow-y-auto rounded-lg border border-[var(--vy-border)] bg-[var(--vy-surface)] p-1"
         >
           {result.items.map((path) => (
@@ -80,7 +84,7 @@ export function RecordingPathInput({
                 type="button"
                 disabled={disabled}
                 title={path}
-                aria-label={`保存先に選択: ${path}`}
+                aria-label={uiText("保存先に選択: {{path}}", { path })}
                 className="flex min-h-11 w-full min-w-0 items-center rounded-md px-3 text-left text-xs text-[var(--vy-text)] hover:bg-[var(--vy-surface-2)] active:bg-[var(--vy-surface-3)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--vy-text)] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => {
                   onChange(path);
@@ -105,13 +109,13 @@ export function RecordingPathInput({
         className={`min-h-4 break-words text-xs ${current && result.error ? "text-[var(--vy-text)]" : "text-[var(--vy-text-dim)]"}`}
       >
         {!current
-          ? "候補を確認中…"
+          ? uiText("候補を確認中…")
           : (result.error ??
             (result.truncated
-              ? "候補を一部表示しています。パスを続けて入力すると絞り込めます。"
+              ? uiText("候補を一部表示しています。パスを続けて入力すると絞り込めます。")
               : result.items.length
-                ? "入力に合うフォルダーを候補から選べます。"
-                : "候補はありません。パスが正しい場合は、そのまま保存先を追加できます。"))}
+                ? uiText("入力に合うフォルダーを候補から選べます。")
+                : uiText("候補はありません。パスが正しい場合は、そのまま保存先を追加できます。")))}
       </p>
     </div>
   );

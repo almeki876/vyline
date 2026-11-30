@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { recordingClient, RecordingSettingsResponse } from "@/api/recordings";
+import { tr as uiText } from "@/i18n";
 import { RECORDING_CONSENT } from "@/utils/callRecording";
 import { RecordingPathInput } from "./recording-path-input";
 import { RecordingActionConfirmation } from "./recording-action-confirmation";
@@ -39,7 +40,7 @@ export function RecordingSettings({
       await work();
       setMessage(success);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "設定を保存できませんでした");
+      setMessage(error instanceof Error ? error.message : uiText("設定を保存できませんでした"));
     } finally {
       setBusy(false);
     }
@@ -47,7 +48,7 @@ export function RecordingSettings({
   return (
     <details className="rounded-xl border border-[var(--vy-border)] bg-[var(--vy-surface)] p-4">
       <summary className="cursor-pointer py-2 text-sm font-semibold">
-        保存期間・自動記録・保存先
+        {uiText("保存期間・自動記録・保存先")}
       </summary>
       <form
         className="mt-4 space-y-4"
@@ -56,11 +57,13 @@ export function RecordingSettings({
           void run(async () => {
             await client.saveSettings(preferences);
             await reload();
-          }, "これから開始する記録に適用しました");
+          }, uiText("これから開始する記録に適用しました"));
         }}
       >
         <p className="text-xs text-[var(--vy-text-dim)]">
-          変更は次に開始する記録に適用されます。既存のファイルは移動せず、保存期限も変更しません。
+          {uiText(
+            "変更は次に開始する記録に適用されます。既存のファイルは移動せず、保存期限も変更しません。",
+          )}
         </p>
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input
@@ -79,13 +82,13 @@ export function RecordingSettings({
               });
             }}
           />
-          通話接続後に自動で記録する
+          {uiText("通話接続後に自動で記録する")}
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-2 text-sm">
-            <span>記録形式</span>
+            <span>{uiText("記録形式")}</span>
             <select
-              aria-label="記録形式"
+              aria-label={uiText("記録形式")}
               className={field}
               value={preferences.kind}
               onChange={(event) =>
@@ -95,14 +98,14 @@ export function RecordingSettings({
                 })
               }
             >
-              <option value="audio">録音（音声のみ）</option>
-              <option value="video">録画（音声・映像）</option>
+              <option value="audio">{uiText("録音（音声のみ）")}</option>
+              <option value="video">{uiText("録画（音声・映像）")}</option>
             </select>
           </label>
           <label className="space-y-2 text-sm">
-            <span>保存期間</span>
+            <span>{uiText("保存期間")}</span>
             <select
-              aria-label="保存期間"
+              aria-label={uiText("保存期間")}
               className={field}
               value={preferences.retentionDays}
               onChange={(event) =>
@@ -111,49 +114,56 @@ export function RecordingSettings({
             >
               {[7, 30, 90, 365, 0].map((days) => (
                 <option key={days} value={days}>
-                  {days ? `${days}日` : "無期限"}
+                  {days ? uiText("{{days}}日", { days }) : uiText("無期限")}
                 </option>
               ))}
               {![7, 30, 90, 365, 0].includes(preferences.retentionDays) && (
-                <option value={preferences.retentionDays}>{preferences.retentionDays}日</option>
+                <option value={preferences.retentionDays}>
+                  {uiText("{{days}}日", { days: preferences.retentionDays })}
+                </option>
               )}
             </select>
           </label>
         </div>
         <label className="block space-y-2 text-sm">
-          <span>保存先</span>
+          <span>{uiText("保存先")}</span>
           <select
-            aria-label="保存先"
+            aria-label={uiText("保存先")}
             className={field}
             value={preferences.targetId ?? ""}
             onChange={(event) =>
               setPreferences({ ...preferences, targetId: event.target.value || null })
             }
           >
-            <option value="">サーバーの標準ストレージ</option>
+            <option value="">{uiText("サーバーの標準ストレージ")}</option>
             {initial.targets.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name}（{item.kind === "webdav" ? "WebDAV" : "サーバー内"}）
+                {uiText("{{name}}（{{kind}}）", {
+                  name: item.name,
+                  kind: item.kind === "webdav" ? "WebDAV" : uiText("サーバー内"),
+                })}
               </option>
             ))}
           </select>
         </label>
         <p className="text-xs text-[var(--vy-text-dim)]">
-          自動記録は自分以外が全員退出すると停止します。通話画面の手動／自動の切替は、その通話だけに適用されます。無期限でもアカウントの容量上限は変わりません。
+          {uiText(
+            "自動記録は自分以外が全員退出すると停止します。通話画面の手動／自動の切替は、その通話だけに適用されます。無期限でもアカウントの容量上限は変わりません。",
+          )}
         </p>
         <button
           type="submit"
           className={`${button} bg-[var(--vy-accent)] text-[var(--vy-accent-contrast)]`}
           disabled={busy}
         >
-          記録設定を保存
+          {uiText("記録設定を保存")}
         </button>
       </form>
       <section
-        aria-label="保存先を管理"
+        aria-label={uiText("保存先を管理")}
         className="mt-6 space-y-3 border-t border-[var(--vy-border)] pt-4"
       >
-        <h3 className="text-sm font-semibold">保存先を管理</h3>
+        <h3 className="text-sm font-semibold">{uiText("保存先を管理")}</h3>
         {initial.targets.map((item) => (
           <div
             key={item.id}
@@ -170,10 +180,10 @@ export function RecordingSettings({
                 onClick={() =>
                   void run(async () => {
                     await client.testTarget(item.id);
-                  }, "接続を確認しました（実際の書き込みは記録保存時）")
+                  }, uiText("接続を確認しました（実際の書き込みは記録保存時）"))
                 }
               >
-                接続を確認
+                {uiText("接続を確認")}
               </button>
               <button
                 type="button"
@@ -183,13 +193,13 @@ export function RecordingSettings({
                   setTargetToDelete({ id: item.id, name: item.name });
                 }}
               >
-                保存先を削除
+                {uiText("保存先を削除")}
               </button>
             </div>
           </div>
         ))}
         <details>
-          <summary className="cursor-pointer py-3 text-sm">保存先を追加</summary>
+          <summary className="cursor-pointer py-3 text-sm">{uiText("保存先を追加")}</summary>
           <form
             className="space-y-4"
             onSubmit={(event) => {
@@ -198,11 +208,11 @@ export function RecordingSettings({
                 await client.addTarget(target);
                 setTarget({ ...target, name: "", path: "", password: "" });
                 await reload();
-              }, "保存先を追加しました。上の保存先から選んで設定を保存してください");
+              }, uiText("保存先を追加しました。上の保存先から選んで設定を保存してください"));
             }}
           >
             <label className="block space-y-2 text-sm">
-              <span>保存先の名前</span>
+              <span>{uiText("保存先の名前")}</span>
               <input
                 required
                 maxLength={80}
@@ -215,11 +225,11 @@ export function RecordingSettings({
               disabled={busy}
               className="space-y-2 disabled:opacity-50 [&:disabled_label]:cursor-not-allowed"
             >
-              <legend className="text-sm">保存先の種類</legend>
+              <legend className="text-sm">{uiText("保存先の種類")}</legend>
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
-                    ["local", "サーバー内"],
+                    ["local", uiText("サーバー内")],
                     ["webdav", "WebDAV"],
                   ] as const
                 ).map(([kind, label]) => (
@@ -241,8 +251,8 @@ export function RecordingSettings({
               </div>
               <p className="text-xs text-[var(--vy-text-dim)]">
                 {target.kind === "local"
-                  ? "サーバーのフォルダーや、マウント済みの外部ディスクに保存します。"
-                  : "WebDAV対応のNASやストレージに転送します。"}
+                  ? uiText("サーバーのフォルダーや、マウント済みの外部ディスクに保存します。")
+                  : uiText("WebDAV対応のNASやストレージに転送します。")}
               </p>
             </fieldset>
             {target.kind === "local" ? (
@@ -255,7 +265,7 @@ export function RecordingSettings({
               />
             ) : (
               <label className="block space-y-2 text-sm">
-                <span>WebDAVフォルダーのURL</span>
+                <span>{uiText("WebDAVフォルダーのURL")}</span>
                 <input
                   required
                   maxLength={2048}
@@ -269,26 +279,32 @@ export function RecordingSettings({
             {target.kind === "local" ? (
               <>
                 <p className="text-xs text-[var(--vy-text-dim)]">
-                  Dockerのホスト側へ保存する場合は、対応するコンテナ内のマウント先を選んでください。未マウントのホスト側パスや、ブラウザー端末のフォルダーは候補に出ません。
+                  {uiText(
+                    "Dockerのホスト側へ保存する場合は、対応するコンテナ内のマウント先を選んでください。未マウントのホスト側パスや、ブラウザー端末のフォルダーは候補に出ません。",
+                  )}
                 </p>
                 <ul className="space-y-1 text-xs text-[var(--vy-text-dim)]">
                   {initial.roots.map((root) => (
                     <li key={root.path} className="break-all">
                       {root.path} ·{" "}
                       {root.available
-                        ? `空き ${(root.freeBytes / 1024 ** 3).toFixed(1)} GiB`
-                        : "利用できません"}
+                        ? uiText("空き {{size}} GiB", {
+                            size: (root.freeBytes / 1024 ** 3).toFixed(1),
+                          })
+                        : uiText("利用できません")}
                     </li>
                   ))}
                 </ul>
                 <p className="text-xs text-[var(--vy-text-dim)]">
-                  別のルートはサーバー管理者が VYLINE_RECORDING_ALLOWED_ROOTS に追加できます。
+                  {uiText(
+                    "別のルートはサーバー管理者が VYLINE_RECORDING_ALLOWED_ROOTS に追加できます。",
+                  )}
                 </p>
               </>
             ) : (
               <>
                 <label className="block space-y-2 text-sm">
-                  <span>ユーザー名</span>
+                  <span>{uiText("ユーザー名")}</span>
                   <input
                     autoComplete="off"
                     maxLength={256}
@@ -298,7 +314,7 @@ export function RecordingSettings({
                   />
                 </label>
                 <label className="block space-y-2 text-sm">
-                  <span>パスワード／アプリパスワード</span>
+                  <span>{uiText("パスワード／アプリパスワード")}</span>
                   <input
                     autoComplete="new-password"
                     maxLength={4096}
@@ -320,7 +336,7 @@ export function RecordingSettings({
                       })
                     }
                   />
-                  LAN内のNASへの接続を許可
+                  {uiText("LAN内のNASへの接続を許可")}
                 </label>
                 <label className="flex min-h-11 items-center gap-3 text-sm">
                   <input
@@ -331,24 +347,30 @@ export function RecordingSettings({
                       setTarget({ ...target, allowInsecureHttp: event.target.checked })
                     }
                   />
-                  LAN内で暗号化されないHTTP接続を許可
+                  {uiText("LAN内で暗号化されないHTTP接続を許可")}
                 </label>
                 {target.allowInsecureHttp && (
                   <p className="text-xs text-[var(--vy-danger)]">
-                    HTTPでは認証情報と記録が暗号化されません。信頼できるLANでのみ使用してください。
+                    {uiText(
+                      "HTTPでは認証情報と記録が暗号化されません。信頼できるLANでのみ使用してください。",
+                    )}
                   </p>
                 )}
                 <p className="text-xs text-[var(--vy-text-dim)]">
-                  認証情報の保護: {initial.credentialProtection}
-                  。転送失敗時はサーバー内の一時ファイルを残し、一覧から再送できます。
+                  {uiText(
+                    "認証情報の保護: {{protection}}。転送失敗時はサーバー内の一時ファイルを残し、一覧から再送できます。",
+                    { protection: initial.credentialProtection },
+                  )}
                 </p>
               </>
             )}
             <p className="text-xs text-[var(--vy-text-dim)]">
-              選んだ保存先の下に、ログイン中のアカウント専用サブフォルダーを自動作成します。同じ保存先を複数アカウントで使っても記録は混ざりません。
+              {uiText(
+                "選んだ保存先の下に、ログイン中のアカウント専用サブフォルダーを自動作成します。同じ保存先を複数アカウントで使っても記録は混ざりません。",
+              )}
             </p>
             <button type="submit" disabled={busy} className={button}>
-              保存先を追加する
+              {uiText("保存先を追加する")}
             </button>
           </form>
         </details>
@@ -360,9 +382,9 @@ export function RecordingSettings({
       )}
       {consentPending && (
         <RecordingActionConfirmation
-          title="録音・録画の確認"
-          message={RECORDING_CONSENT}
-          confirmLabel="同意して続行"
+          title={uiText("録音・録画の確認")}
+          message={uiText(RECORDING_CONSENT)}
+          confirmLabel={uiText("同意して続行")}
           onConfirm={() => {
             setConsentPending(false);
             setPreferences((current) => ({ ...current, automatic: true, consentAccepted: true }));
@@ -372,9 +394,12 @@ export function RecordingSettings({
       )}
       {targetToDelete && (
         <RecordingActionConfirmation
-          title="保存先を削除"
-          message={`保存先「${targetToDelete.name}」を削除しますか？ 記録が残っている保存先は削除できません。`}
-          confirmLabel="削除"
+          title={uiText("保存先を削除")}
+          message={uiText(
+            "保存先「{{name}}」を削除しますか？ 記録が残っている保存先は削除できません。",
+            { name: targetToDelete.name },
+          )}
+          confirmLabel={uiText("削除")}
           danger
           onConfirm={() => {
             const target = targetToDelete;
@@ -384,7 +409,7 @@ export function RecordingSettings({
               const next = await client.settings();
               setPreferences(next.preferences);
               await reload();
-            }, "保存先を削除しました");
+            }, uiText("保存先を削除しました"));
           }}
           onCancel={() => setTargetToDelete(null)}
         />
