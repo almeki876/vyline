@@ -6,8 +6,12 @@ import type { ServerWebSocket } from "bun";
 import type { CallSession, CallSessionState } from "@vyline/protocol/stack/call";
 import type { PcmFrame } from "@vyline/protocol/stack/call";
 import { bufferSource, type AudioSource } from "@vyline/protocol/stack/call";
-import { decodeCallVideoFrame, type CallVideoState } from "@vyline/types";
-import { createDirectCallSession, createIncomingDirectCallSession } from "./sessionFactory.js";
+import { decodeCallVideoFrame, type CallParticipant, type CallVideoState } from "@vyline/types";
+import {
+  createDirectCallSession,
+  createGroupCallSession,
+  createIncomingDirectCallSession,
+} from "./sessionFactory.js";
 import { clearIncomingCalls } from "./incomingCallRegistry.js";
 import type { VylineClient } from "@vyline/protocol";
 import { randomUUID } from "node:crypto";
@@ -30,6 +34,7 @@ export interface CallSessionSnapshot {
   transport: "planet" | "andromeda" | "unknown";
   startedAt: number;
   video: CallVideoState;
+  participants?: CallParticipant[];
   error?: string;
 }
 
@@ -107,6 +112,7 @@ function broadcastState(call: ManagedCall) {
     sessionId: call.sessionId,
     transport: call.transport,
     error: call.error,
+    participants: callParticipants(call),
   });
   for (const ws of call.wsClients) {
     try {
@@ -170,6 +176,10 @@ function broadcastVideo(
 function attachSessionEvents(call: ManagedCall) {
   call.session.on("state", (s) => {
     call.state = s;
+    broadcastState(call);
+    broadcastVideoState(call);
+  });
+  call.session.on("participants", () => {
     broadcastState(call);
     broadcastVideoState(call);
   });
@@ -270,6 +280,7 @@ export async function startManagedCall(opts: {
   to: string;
   kind?: "AUDIO" | "VIDEO";
   desktopProfile?: DesktopProfile;
+  joinOnly?: boolean;
 }): Promise<CallSessionSnapshot> {
   const kind = opts.kind ?? "AUDIO";
   const release = reserveAccount(opts.accountId);
@@ -290,11 +301,18 @@ export async function startManagedCall(opts: {
       throw new Error(`通話中: sessionId=${existing.sessionId}`);
     }
 
-    const created = await createDirectCallSession(opts.client, {
-      to: opts.to,
-      kind,
-      ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
-    });
+    const created = opts.to.startsWith("c")
+      ? await createGroupCallSession(opts.client, {
+          to: opts.to,
+          kind,
+          ...(opts.joinOnly ? { joinOnly: true } : {}),
+          ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
+        })
+      : await createDirectCallSession(opts.client, {
+          to: opts.to,
+          kind,
+          ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
+        });
     const session = created.session;
     const sessionId = randomUUID();
     const transport = created.transportKind;
@@ -485,7 +503,16 @@ export function listAccountCalls(accountId: string): CallSessionSnapshot[] {
     .map((c) => snapshot(c!));
 }
 
+function callParticipants(call: ManagedCall): CallParticipant[] | undefined {
+  return call.session.participants?.map((member) => ({
+    mid: member.mid,
+    hasAudioStream: member.sources.some((source) => source.name === "A"),
+    hasVideoStream: member.sources.some((source) => source.name === "V"),
+  }));
+}
+
 function snapshot(call: ManagedCall): CallSessionSnapshot {
+  const participants = callParticipants(call);
   return {
     sessionId: call.sessionId,
     accountId: call.accountId,
@@ -494,6 +521,7 @@ function snapshot(call: ManagedCall): CallSessionSnapshot {
     state: call.session.state,
     transport: call.transport,
     startedAt: call.startedAt,
+    ...(participants ? { participants } : {}),
     video: {
       available: call.kind === "VIDEO",
       localEnabled: false,

@@ -119,7 +119,12 @@ import {
 import type { StoredChat } from "../storage/chatStoreTypes.js";
 
 export { restoreRevokedMessage, getMessageHistory } from "../storage/chatStore.js";
-import { CallNotAllowedError, callAllowlistHint, isAllowedCallTarget } from "../call/allowlist.js";
+import {
+  CallNotAllowedError,
+  callAllowlistHint,
+  isAllowedCallTarget,
+  isGroupCallTarget,
+} from "../call/allowlist.js";
 import { appendMessageLog, type MessageLogEntry } from "../storage/messageLog.js";
 import { writeMediaStorage } from "../storage/mediaStorage.js";
 import { dispatchPluginMessage } from "../line/pluginRuntime.js";
@@ -6667,15 +6672,18 @@ function assertDirectCallAllowed(to: string): void {
   }
 }
 
-/** 1:1 通話開始（DM のみ + Planet/Andromeda フルセッション） */
+/** 通話開始（1:1 は DM のみ。グループは発信／既存ルームへの参加） */
 export async function startDirectCall(
   accountId: string,
   to: string,
   callType: "AUDIO" | "VIDEO" = "AUDIO",
+  joinOnly = false,
 ): Promise<import("../call/callManager.js").CallSessionSnapshot> {
-  assertDirectCallAllowed(to);
+  if (joinOnly && !isGroupCallTarget(to))
+    throw new CallNotAllowedError("参加はグループ通話のみ対応しています");
+  if (!isGroupCallTarget(to)) assertDirectCallAllowed(to);
   await assertChatUnlocked(accountId, to);
-  if (await isBotMid(accountId, to)) {
+  if (to.startsWith("u") && (await isBotMid(accountId, to))) {
     throw new CallNotAllowedError("BOT / 公式アカウントには通話できません");
   }
   const client = requireClient(accountId);
@@ -6687,6 +6695,7 @@ export async function startDirectCall(
       client,
       to,
       kind: callType,
+      joinOnly,
       desktopProfile: getVylineProfile(),
     });
   } catch (err) {

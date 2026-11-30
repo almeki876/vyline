@@ -26,7 +26,7 @@ import {
 } from "@/lib/readReceiptSelection";
 import { createChatDayLabels } from "@/lib/chatDayLabels";
 import { advanceUnreadBacklogPages } from "@/lib/unreadBacklogPages";
-import { canDirectCall, directCallHint } from "@/utils/callAllowlist";
+import { canStartCall, directCallHint } from "@/utils/callAllowlist";
 import { MessageBubble } from "@/components/message-bubble";
 import { IncomingCallBanner } from "@/components/incoming-call-banner";
 import { MessageInput } from "@/components/message-input";
@@ -166,7 +166,7 @@ function ChatAreaBase() {
     [chat?.members],
   );
 
-  const canCall = !!chat && !chat.isSelf && canDirectCall(chat.id);
+  const canCallOrGroup = !!chat && !chat.isSelf && canStartCall(chat.id, "voice");
 
   // グループ通話状態（通話中バッジ）— 15s ポーリング
   useEffect(() => {
@@ -205,14 +205,16 @@ function ChatAreaBase() {
   const handleStartCall = useCallback(
     async (kind: "voice" | "video") => {
       if (!chat || !accountId) return;
-      if (!canCall) {
+      if (!canCallOrGroup) {
         setCallHint(uiText(directCallHint()));
         return;
       }
       setCallHint(null);
-      await startCall(chat.id, kind);
+      // グループで既に通話が始まっている場合は「参加」として接続する
+      const joinOnly = chat.id.startsWith("c") && groupCallOnline;
+      await startCall(chat.id, kind, joinOnly);
     },
-    [accountId, canCall, chat, startCall],
+    [accountId, canCallOrGroup, chat, groupCallOnline, startCall],
   );
 
   const handleEndCall = useCallback(async () => {
@@ -790,13 +792,13 @@ function ChatAreaBase() {
             </span>
           </button>
           <HeaderButton
-            label={canCall ? uiText("音声通話") : uiText(directCallHint())}
+            label={canCallOrGroup ? uiText("音声通話") : uiText(directCallHint())}
             onClick={() => void handleStartCall("voice")}
           >
             <IconPhone size={19} />
           </HeaderButton>
           <HeaderButton
-            label={canCall ? uiText("ビデオ通話") : uiText(directCallHint())}
+            label={canCallOrGroup ? uiText("ビデオ通話") : uiText(directCallHint())}
             onClick={() => void handleStartCall("video")}
           >
             <IconVideo size={19} />

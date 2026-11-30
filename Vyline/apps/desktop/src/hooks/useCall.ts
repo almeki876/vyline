@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { useStore } from "@/lib/store";
 import type { ActiveCall, CallUiState } from "@/utils/callAllowlist";
+import { readCallParticipants } from "@/utils/callAllowlist";
 
 const WS_BASE =
   typeof location !== "undefined"
@@ -135,6 +136,7 @@ export function useCall(accountId: string | null) {
               state?: string;
               error?: string;
               transport?: string;
+              participants?: unknown;
             };
             if (j.type === "state" && j.state) {
               const nextState = mapState(j.state);
@@ -142,12 +144,14 @@ export function useCall(accountId: string | null) {
                 j.transport === "planet" || j.transport === "andromeda" || j.transport === "unknown"
                   ? j.transport
                   : undefined;
+              const participants = readCallParticipants(j.participants);
               setCall((prev) =>
                 prev
                   ? {
                       ...prev,
                       state: nextState,
                       ...(transport ? { transport } : {}),
+                      ...(participants ? { participants } : {}),
                       ...(j.error ? { error: friendlyCallError(j.error) } : {}),
                     }
                   : prev,
@@ -174,7 +178,7 @@ export function useCall(accountId: string | null) {
   );
 
   const startCall = useCallback(
-    async (to: string, kind: "voice" | "video") => {
+    async (to: string, kind: "voice" | "video", joinOnly = false) => {
       if (!accountId) return { ok: false as const, error: "not logged in" };
       setCall({
         sessionId: "",
@@ -183,7 +187,7 @@ export function useCall(accountId: string | null) {
         state: "starting",
       });
       const callType = kind === "video" ? "VIDEO" : "AUDIO";
-      const res = await api.line.callStart(accountId, to, callType);
+      const res = await api.line.callStart(accountId, to, callType, joinOnly);
       if (!res.ok || !("session" in res) || !res.session) {
         const errMsg = !res.ok && "error" in res ? res.error : "call start failed";
         setCall({
@@ -201,6 +205,7 @@ export function useCall(accountId: string | null) {
         kind,
         state: mapState(res.session.state),
         transport: res.session.transport,
+        participants: readCallParticipants(res.session.participants),
         error: res.session.error ? friendlyCallError(res.session.error) : undefined,
       };
       setCall(active);
