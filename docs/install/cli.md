@@ -5,7 +5,7 @@ Windows・macOS・Linuxで同じコマンドを使う方法です。GitとBun 1.
 ## 1. Vylineを取得する
 
 ```sh
-git clone --recurse-submodules --branch v1.2.4 https://github.com/almeki876/vyline.git
+git clone --recurse-submodules --branch v1.2.5 https://github.com/almeki876/vyline.git
 cd vyline
 bun install
 ```
