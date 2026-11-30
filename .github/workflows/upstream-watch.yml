@@ -1,0 +1,101 @@
+name: Upstream watch
+
+# 上流の更新を検知して Issue を自動で開く。
+# - nezumi0627/vyline: Release のみ（最新リリースのタグを監視）
+# - tqmane/vyline: Release が無いため main ブランチの先端コミットを監視
+# 検知済みの値は .github/upstream-watch-state.json に保持し、変化したときだけ
+# Issue を開いて state を更新する（重複防止に Issue タイトルでも検索する）。
+
+on:
+  schedule:
+    - cron: "0 0 * * *" # 毎日 09:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstreams and open issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          STATE=".github/upstream-watch-state.json"
+          OLD_NEZUMI=$(jq -r .nezumi_release "$STATE")
+          OLD_TQMANE=$(jq -r .tqmane_main "$STATE")
+          NEW_NEZUMI="$OLD_NEZUMI"
+          NEW_TQMANE="$OLD_TQMANE"
+          CHANGED=0
+
+          gh label create upstream --description "上流リポジトリの更新通知" --color "5319e7" --force >/dev/null 2>&1 || true
+
+          open_issue_once() {
+            # $1=title $2=body
+            if [ "$(gh issue list --label upstream --state all --search "$1 in:title" --json title --jq 'length')" = "0" ]; then
+              gh issue create --title "$1" --label upstream --body "$2"
+            else
+              echo "issue already exists: $1"
+            fi
+          }
+
+          # --- nezumi0627/vyline: latest release ---
+          if TAG=$(gh api repos/nezumi0627/vyline/releases/latest --jq .tag_name 2>/dev/null); then
+            if [ -n "$TAG" ] && [ "$TAG" != "$OLD_NEZUMI" ]; then
+              URL=$(gh api repos/nezumi0627/vyline/releases/latest --jq .html_url)
+              open_issue_once "上流リリース通知: nezumi0627/vyline $TAG" "nezumi0627/vyline に新しいリリースが出ました。
+
+          - バージョン: $TAG
+          - リリース: $URL
+          - 前回検知: $OLD_NEZUMI
+
+          取り込み手順は PORTING.md の「上流マージの手順」に従ってください。"
+              NEW_NEZUMI="$TAG"
+              CHANGED=1
+            fi
+          else
+            echo "nezumi release check skipped (no release found or API error)"
+          fi
+
+          # --- tqmane/vyline: main branch head (no releases published) ---
+          HEAD_SHA=$(gh api repos/tqmane/vyline/commits/main --jq .sha)
+          SHORT="${HEAD_SHA:0:7}"
+          if [ "$HEAD_SHA" != "$OLD_TQMANE" ] && [ "$SHORT" != "$OLD_TQMANE" ]; then
+            LIST=$(gh api "repos/tqmane/vyline/compare/${OLD_TQMANE}...${HEAD_SHA}" \
+              --jq '.commits[] | "- " + (.sha[0:7]) + " " + (.commit.message | split("\n")[0])' 2>/dev/null || true)
+            if [ -z "$LIST" ]; then
+              LIST=$(gh api repos/tqmane/vyline/commits/main --jq '"- " + (.sha[0:7]) + " " + (.commit.message | split("\n")[0])')
+            fi
+            open_issue_once "上流更新通知: tqmane/vyline main $SHORT" "tqmane/vyline の main ブランチが更新されました。
+
+          新しいコミット:
+          $LIST
+
+          - 現在の先端: https://github.com/tqmane/vyline/commit/$HEAD_SHA
+          - 前回検知: $OLD_TQMANE
+
+          移植が必要かは PORTING.md の移植済み一覧と照らして判断してください。"
+            NEW_TQMANE="$HEAD_SHA"
+            CHANGED=1
+          fi
+
+          if [ "$CHANGED" = "1" ]; then
+            jq -n --arg n "$NEW_NEZUMI" --arg t "$NEW_TQMANE" \
+              '{nezumi_release: $n, tqmane_main: $t}' > "$STATE"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$STATE"
+            git commit -m "chore: upstream-watch state を更新 [skip ci]"
+            git push
+          else
+            echo "no upstream changes"
+          fi
