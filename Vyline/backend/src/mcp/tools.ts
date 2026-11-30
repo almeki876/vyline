@@ -1,14 +1,25 @@
 /**
- * mcp/tools.ts — HTTP /mcp 用の読み取り専用ツール定義と実行。
+ * mcp/tools.ts — MCP ツールの唯一の定義（正本）。
  *
- * stdio 版 (../mcp.ts) と同じ6ツールを、JSON Schema ベースで公開する。
- * セッションはホストプロセスが所有するため、ここでは終了時の後片付けをしない。
+ * 6つの読み取り専用ツールの名前・説明・入力スキーマ（zod）・ハンドラを
+ * ここで一元定義し、2つのトランスポートが共有する。
+ * - stdio (../mcp.ts): VYLINE_TOOL_DEFINITIONS の zod スキーマでツールを登録し、
+ *   実行は executeVylineTool（全アカウント許可）に委譲する。
+ * - HTTP (./router.ts): tools/list には VYLINE_TOOLS（同じ zod スキーマから
+ *   導出した JSON Schema）を返し、実行は executeVylineTool（トークンの
+ *   アカウント範囲つき）に委譲する。
+ *
+ * セッションはこのモジュールの所有物として一元管理する。HTTP 側はホスト
+ * プロセスが生存し続けるため後片付けを呼ばず、stdio 側だけが終了時に
+ * closeMcpSessions() を呼ぶ。
  */
 
 import type { Message } from "@vyline/types";
+import * as z from "zod/v4";
 import * as lineClient from "../line/clientManager.js";
 import * as lineService from "../service/lineService.js";
 import * as chatStore from "../storage/chatStore.js";
+import { closeSqlite } from "../storage/sqlite.js";
 import * as tokenStore from "../storage/tokenStore.js";
 
 export type McpToolResult = {
@@ -18,6 +29,7 @@ export type McpToolResult = {
 
 const sessionInflight = new Map<string, Promise<void>>();
 const connectedAccounts = new Set<string>();
+let cleanupTask: Promise<void> | undefined;
 
 function json(value: unknown): string {
   return JSON.stringify(value, (_key, item) => (typeof item === "bigint" ? String(item) : item), 2);
@@ -111,150 +123,76 @@ function safeMessage(message: Message & { chatMid?: string }, fallbackChatMid: s
   };
 }
 
-// ─── 引数バリデーション（JSON Schema と同じ制約） ─────────────────────
-
-const ACCOUNT_ID_SCHEMA = { type: "string", minLength: 1, maxLength: 128 } as const;
-const MID_SCHEMA = {
-  type: "string",
-  minLength: 9,
-  maxLength: 128,
-  pattern: "^[ucr][A-Za-z0-9_-]+$",
-} as const;
-const MID_PATTERN = /^[ucr][A-Za-z0-9_-]+$/i;
-
-function stringArg(
-  args: Record<string, unknown>,
-  key: string,
-  required: boolean,
-): string | undefined {
-  const value = args[key];
-  if (value === undefined) {
-    if (required) throw new Error(`missing required argument: ${key}`);
-    return undefined;
-  }
-  if (typeof value !== "string") throw new Error(`invalid argument: ${key}`);
-  return value;
+/**
+ * stdio プロセス終了時の後片付け。接続中アカウントのトークンを保存し、
+ * クライアントと SQLite を閉じる。HTTP 側（ホストプロセス所有）では呼ばない。
+ */
+export async function closeMcpSessions(): Promise<void> {
+  if (cleanupTask) return cleanupTask;
+  cleanupTask = (async () => {
+    await Promise.allSettled([...sessionInflight.values()]);
+    const accounts = [...connectedAccounts];
+    await Promise.all(
+      accounts.map(async (accountId) => {
+        const refreshedToken = lineClient.getAuthToken(accountId);
+        try {
+          if (refreshedToken) await tokenStore.saveToken(accountId, refreshedToken);
+        } catch (error) {
+          console.error("Vyline MCP token update failed for an account.");
+        } finally {
+          lineClient.removeClient(accountId);
+        }
+      }),
+    );
+    closeSqlite();
+  })();
+  return cleanupTask;
 }
 
-function accountIdArg(args: Record<string, unknown>): string {
-  const accountId = stringArg(args, "accountId", true)!;
-  if (accountId.length < 1 || accountId.length > 128)
-    throw new Error("invalid argument: accountId");
-  return accountId;
+// ─── ツール定義（正本） ──────────────────────────────────────────────
+
+const accountIdSchema = z.string().min(1).max(128);
+const midSchema = z
+  .string()
+  .min(9)
+  .max(128)
+  .regex(/^[ucr][A-Za-z0-9_-]+$/i);
+
+type ToolAnnotations = { readOnlyHint: boolean; openWorldHint: boolean };
+
+export type VylineToolDefinition = {
+  name: string;
+  description: string;
+  annotations: ToolAnnotations;
+  schema: z.ZodObject<z.ZodRawShape>;
+  handle: (allowedAccountIds: string[], args: Record<string, unknown>) => Promise<unknown>;
+};
+
+function defineTool<Shape extends z.ZodRawShape>(definition: {
+  name: string;
+  description: string;
+  annotations: ToolAnnotations;
+  shape: Shape;
+  handle: (allowedAccountIds: string[], args: z.infer<z.ZodObject<Shape>>) => Promise<unknown>;
+}): VylineToolDefinition {
+  return {
+    name: definition.name,
+    description: definition.description,
+    annotations: definition.annotations,
+    schema: z.object(definition.shape),
+    handle: definition.handle as VylineToolDefinition["handle"],
+  };
 }
 
-function midArg(args: Record<string, unknown>, key: string): string {
-  const mid = stringArg(args, key, true)!;
-  if (mid.length < 9 || mid.length > 128 || !MID_PATTERN.test(mid))
-    throw new Error(`invalid argument: ${key}`);
-  return mid;
-}
-
-function limitArg(args: Record<string, unknown>, max: number): number | undefined {
-  const value = args.limit;
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max)
-    throw new Error("invalid argument: limit");
-  return value;
-}
-
-function booleanArg(args: Record<string, unknown>, key: string): boolean | undefined {
-  const value = args[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== "boolean") throw new Error(`invalid argument: ${key}`);
-  return value;
-}
-
-// ─── ツール定義 ──────────────────────────────────────────────────────
-
-export const VYLINE_TOOLS = [
-  {
+export const VYLINE_TOOL_DEFINITIONS: VylineToolDefinition[] = [
+  defineTool({
     name: "list_accounts",
     description:
       "List locally saved Vyline accounts. Select an accountId explicitly for every other tool.",
-    inputSchema: { type: "object", properties: {} },
+    shape: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "get_profile",
-    description:
-      "Get the current user's LINE profile for a selected saved account. Connects to LINE if its session is not active.",
-    inputSchema: {
-      type: "object",
-      properties: { accountId: ACCOUNT_ID_SCHEMA },
-      required: ["accountId"],
-    },
-    annotations: { readOnlyHint: true, openWorldHint: true },
-  },
-  {
-    name: "get_contact_profile",
-    description: "Get a LINE contact profile by MID for an explicitly selected saved account.",
-    inputSchema: {
-      type: "object",
-      properties: { accountId: ACCOUNT_ID_SCHEMA, mid: MID_SCHEMA },
-      required: ["accountId", "mid"],
-    },
-    annotations: { readOnlyHint: true, openWorldHint: true },
-  },
-  {
-    name: "list_chats",
-    description:
-      "Fetch the chat list from LINE for a selected account. This is read-only and makes a network request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        accountId: ACCOUNT_ID_SCHEMA,
-        limit: { type: "integer", minimum: 1, maximum: 200 },
-      },
-      required: ["accountId"],
-    },
-    annotations: { readOnlyHint: true, openWorldHint: true },
-  },
-  {
-    name: "get_chat_history",
-    description:
-      "Read cached messages from local SQLite, or refresh one selected chat from LINE. Raw contentMetadata and encryption keys are never returned.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        accountId: ACCOUNT_ID_SCHEMA,
-        chatMid: MID_SCHEMA,
-        limit: { type: "integer", minimum: 1, maximum: 100 },
-        beforeMessageId: { type: "string", pattern: "^\\d{1,40}$" },
-        refresh: { type: "boolean" },
-      },
-      required: ["accountId", "chatMid"],
-    },
-    annotations: { readOnlyHint: true, openWorldHint: true },
-  },
-  {
-    name: "get_read_receipts",
-    description:
-      "Fetch read status for the latest locally cached outgoing messages in one chat. Network access is used.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        accountId: ACCOUNT_ID_SCHEMA,
-        chatMid: MID_SCHEMA,
-        limit: { type: "integer", minimum: 1, maximum: 100 },
-      },
-      required: ["accountId", "chatMid"],
-    },
-    annotations: { readOnlyHint: true, openWorldHint: true },
-  },
-] as const;
-
-// ─── ツール実行 ──────────────────────────────────────────────────────
-
-export async function executeVylineTool(
-  allowedAccountIds: string[],
-  name: string,
-  args: Record<string, unknown>,
-): Promise<McpToolResult> {
-  const allowAll = allowedAccountIds.includes("*");
-
-  if (name === "list_accounts") {
-    return run(async () => {
+    handle: async (allowedAccountIds) => {
+      const allowAll = allowedAccountIds.includes("*");
       const accounts = await tokenStore.loadTokens();
       return Object.entries(accounts)
         .filter(([accountId]) => allowAll || allowedAccountIds.includes(accountId))
@@ -263,99 +201,169 @@ export async function executeVylineTool(
           displayName: entry.displayName ?? "",
           mid: entry.mid ?? "",
         }));
-    });
-  }
+    },
+  }),
+  defineTool({
+    name: "get_profile",
+    description:
+      "Get the current user's LINE profile for a selected saved account. Connects to LINE if its session is not active.",
+    shape: { accountId: accountIdSchema },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    handle: async (_allowedAccountIds, { accountId }) => {
+      await ensureSession(accountId);
+      return safeProfile(await lineService.fetchProfile(accountId));
+    },
+  }),
+  defineTool({
+    name: "get_contact_profile",
+    description: "Get a LINE contact profile by MID for an explicitly selected saved account.",
+    shape: { accountId: accountIdSchema, mid: midSchema },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    handle: async (_allowedAccountIds, { accountId, mid }) => {
+      await ensureSession(accountId);
+      const profile = await lineService.fetchContactProfile(accountId, mid);
+      return profile ? safeProfile(profile) : null;
+    },
+  }),
+  defineTool({
+    name: "list_chats",
+    description:
+      "Fetch the chat list from LINE for a selected account. This is read-only and makes a network request.",
+    shape: {
+      accountId: accountIdSchema,
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    handle: async (_allowedAccountIds, { accountId, limit }) => {
+      await ensureSession(accountId);
+      const chats = await lineService.fetchChats(accountId, { force: true, light: true });
+      return chats.slice(0, limit ?? 100).map((chat) => ({
+        mid: chat.mid,
+        name: chat.name,
+        kind: chat.kind,
+        hasMessages: chat.hasMessages,
+        lastMessageTime: chat.lastMessageTime,
+        unreadCount: chat.unreadCount,
+        isOfficial: chat.isOfficial,
+      }));
+    },
+  }),
+  defineTool({
+    name: "get_chat_history",
+    description:
+      "Read cached messages from local SQLite, or refresh one selected chat from LINE. Raw contentMetadata and encryption keys are never returned.",
+    shape: {
+      accountId: accountIdSchema,
+      chatMid: midSchema,
+      limit: z.number().int().min(1).max(100).optional(),
+      beforeMessageId: z
+        .string()
+        .regex(/^\d{1,40}$/)
+        .optional(),
+      refresh: z.boolean().optional(),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    handle: async (_allowedAccountIds, { accountId, chatMid, limit, beforeMessageId, refresh }) => {
+      await requireAccount(accountId);
+      if (!validMid(chatMid)) throw new Error("invalid chat MID");
+      const pageLimit = limit ?? 30;
+      const before = beforeMessageId
+        ? await chatStore.findStoredMessageById(accountId, beforeMessageId)
+        : null;
+      if (beforeMessageId && before?.chatMid !== chatMid)
+        throw new Error("cursor is not in this chat");
+      const cursor = beforeMessageId
+        ? {
+            beforeMessageId,
+            beforeDeliveredTime: before!.message.createdTime,
+          }
+        : undefined;
+      const messages = refresh
+        ? await (async () => {
+            await ensureSession(accountId);
+            return lineService.fetchMessages(accountId, chatMid, pageLimit, {
+              force: true,
+              ...cursor,
+            });
+          })()
+        : await chatStore.getStoredMessages(accountId, chatMid, pageLimit, cursor);
+      return messages.map((message) => safeMessage(message, chatMid));
+    },
+  }),
+  defineTool({
+    name: "get_read_receipts",
+    description:
+      "Fetch read status for the latest locally cached outgoing messages in one chat. Network access is used.",
+    shape: {
+      accountId: accountIdSchema,
+      chatMid: midSchema,
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    handle: async (_allowedAccountIds, { accountId, chatMid, limit }) => {
+      await requireAccount(accountId);
+      if (!validMid(chatMid)) throw new Error("invalid chat MID");
+      const local = await chatStore.getStoredMessages(accountId, chatMid, limit ?? 50);
+      const outgoing = local.filter((message) => message.isMyMessage);
+      if (outgoing.length === 0) return { messages: [], receipts: {} };
+      await ensureSession(accountId);
+      const receipts = await lineService.getReadReceiptsForChat(
+        accountId,
+        chatMid,
+        outgoing.map((message) => message.id),
+      );
+      return { messages: outgoing.map((message) => safeMessage(message, chatMid)), ...receipts };
+    },
+  }),
+];
 
-  const known = VYLINE_TOOLS.some((tool) => tool.name === name);
-  if (!known) {
+// ─── JSON Schema ビュー（HTTP tools/list 用） ────────────────────────
+
+type McpToolInputSchema = {
+  type: "object";
+  properties: Record<string, object>;
+  required?: string[];
+};
+
+function toInputJsonSchema(schema: z.ZodObject<z.ZodRawShape>): McpToolInputSchema {
+  // zod の生成結果には $schema と additionalProperties:false が付くが、
+  // 従来の公開スキーマには無いため取り除き、公開形を変えない。
+  const generated = z.toJSONSchema(schema) as Record<string, unknown>;
+  const { $schema: _schema, additionalProperties: _additionalProperties, ...rest } = generated;
+  return rest as McpToolInputSchema;
+}
+
+export const VYLINE_TOOLS = VYLINE_TOOL_DEFINITIONS.map((definition) => ({
+  name: definition.name,
+  description: definition.description,
+  inputSchema: toInputJsonSchema(definition.schema),
+  annotations: definition.annotations,
+}));
+
+// ─── ツール実行 ──────────────────────────────────────────────────────
+
+export async function executeVylineTool(
+  allowedAccountIds: string[],
+  name: string,
+  args: Record<string, unknown>,
+): Promise<McpToolResult> {
+  const definition = VYLINE_TOOL_DEFINITIONS.find((tool) => tool.name === name);
+  if (!definition) {
     return {
       isError: true,
       content: [{ type: "text", text: `Unknown tool: ${name}` }],
     };
   }
 
+  const allowAll = allowedAccountIds.includes("*");
   return run(async () => {
-    const accountId = accountIdArg(args);
-    if (!allowAll && !allowedAccountIds.includes(accountId)) {
-      throw new Error("account not allowed for this token");
+    const parsed = definition.schema.parse(args) as Record<string, unknown>;
+    if (definition.name !== "list_accounts") {
+      const accountId = parsed.accountId as string;
+      if (!allowAll && !allowedAccountIds.includes(accountId)) {
+        throw new Error("account not allowed for this token");
+      }
     }
-
-    switch (name) {
-      case "get_profile": {
-        await ensureSession(accountId);
-        return safeProfile(await lineService.fetchProfile(accountId));
-      }
-      case "get_contact_profile": {
-        const mid = midArg(args, "mid");
-        await ensureSession(accountId);
-        const profile = await lineService.fetchContactProfile(accountId, mid);
-        return profile ? safeProfile(profile) : null;
-      }
-      case "list_chats": {
-        const limit = limitArg(args, 200);
-        await ensureSession(accountId);
-        const chats = await lineService.fetchChats(accountId, { force: true, light: true });
-        return chats.slice(0, limit ?? 100).map((chat) => ({
-          mid: chat.mid,
-          name: chat.name,
-          kind: chat.kind,
-          hasMessages: chat.hasMessages,
-          lastMessageTime: chat.lastMessageTime,
-          unreadCount: chat.unreadCount,
-          isOfficial: chat.isOfficial,
-        }));
-      }
-      case "get_chat_history": {
-        const chatMid = midArg(args, "chatMid");
-        const limit = limitArg(args, 100);
-        const beforeMessageIdRaw = stringArg(args, "beforeMessageId", false);
-        if (beforeMessageIdRaw !== undefined && !/^\d{1,40}$/.test(beforeMessageIdRaw))
-          throw new Error("invalid argument: beforeMessageId");
-        const beforeMessageId = beforeMessageIdRaw;
-        const refresh = booleanArg(args, "refresh");
-        await requireAccount(accountId);
-        if (!validMid(chatMid)) throw new Error("invalid chat MID");
-        const pageLimit = limit ?? 30;
-        const before = beforeMessageId
-          ? await chatStore.findStoredMessageById(accountId, beforeMessageId)
-          : null;
-        if (beforeMessageId && before?.chatMid !== chatMid)
-          throw new Error("cursor is not in this chat");
-        const cursor = beforeMessageId
-          ? {
-              beforeMessageId,
-              beforeDeliveredTime: before!.message.createdTime,
-            }
-          : undefined;
-        const messages = refresh
-          ? await (async () => {
-              await ensureSession(accountId);
-              return lineService.fetchMessages(accountId, chatMid, pageLimit, {
-                force: true,
-                ...cursor,
-              });
-            })()
-          : await chatStore.getStoredMessages(accountId, chatMid, pageLimit, cursor);
-        return messages.map((message) => safeMessage(message, chatMid));
-      }
-      case "get_read_receipts": {
-        const chatMid = midArg(args, "chatMid");
-        const limit = limitArg(args, 100);
-        await requireAccount(accountId);
-        if (!validMid(chatMid)) throw new Error("invalid chat MID");
-        const local = await chatStore.getStoredMessages(accountId, chatMid, limit ?? 50);
-        const outgoing = local.filter((message) => message.isMyMessage);
-        if (outgoing.length === 0) return { messages: [], receipts: {} };
-        await ensureSession(accountId);
-        const receipts = await lineService.getReadReceiptsForChat(
-          accountId,
-          chatMid,
-          outgoing.map((message) => message.id),
-        );
-        return { messages: outgoing.map((message) => safeMessage(message, chatMid)), ...receipts };
-      }
-      default:
-        throw new Error(`Unknown tool: ${name}`);
-    }
+    return definition.handle(allowedAccountIds, parsed);
   });
 }
