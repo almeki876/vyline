@@ -78,5 +78,7 @@
   （2026-11-30、PR「i18n: 移植UI文字列をカタログへ取り込み、録画UIを uiText 化」。
   新規キー141件を source-strings.json と全11ロケールへ追加し、録画UI等の
   直書き文字列を `uiText(...)` 化した）。
-- stdio MCP（backend/src/mcp.ts）と HTTP MCP（backend/src/mcp/tools.ts）で
-  ツール定義が二重化している。将来どちらかに寄せて一本化する。
+- ~~stdio MCP（backend/src/mcp.ts）と HTTP MCP（backend/src/mcp/tools.ts）で
+  ツール定義が二重化している。将来どちらかに寄せて一本化する。~~
+  → 対応済み: tools.ts の `VYLINE_TOOL_DEFINITIONS`（zod スキーマ付き）を正本とし、
+  stdio は登録のみ、HTTP は JSON スキーマを導出して共用する形に一本化した。
