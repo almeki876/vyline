@@ -11,8 +11,8 @@ Vyline本体と、プロトコル、テーマ、プラグイン、調査ツー�
 
 | リポジトリ | 役割 | Vyline本体との関係 |
 | --- | --- | --- |
-| [vyline](https://github.com/nezumi0627/vyline) | Web、Windows、macOS、Linuxで動くLINEクライアント | アプリ本体。安定版は1.1.0 |
-| [vyline-api](https://github.com/nezumi0627/vyline-api) | LINEの認証、プロトコル、暗号化通信を担う `@vyline/protocol` | `Vyline/packages/protocol` のsubmodule |
+| [vyline](https://github.com/almeki876/vyline) | Web、Windows、macOS、Linuxで動くLINEクライアント | アプリ本体。安定版は1.1.0 |
+| [vyline-api](https://github.com/almeki876/vyline-api) | LINEの認証、プロトコル、暗号化通信を担う `@vyline/protocol` | `Vyline/packages/protocol` のsubmodule |
 | [vyline-plugin](https://github.com/nezumi0627/vyline-plugin) | `@vyline/plugin-sdk` とサンプルプラグイン | `Vyline/packages/plugin` のsubmodule |
 | [vyline-theme](https://github.com/nezumi0627/vyline-theme) | `@vyline/themes` とVyThemeプリセット | `Vyline/packages/themes` のsubmodule |
 | [vyline-search](https://github.com/nezumi0627/vyline-search) | Windows版LINEの調査、unpack、ネイティブシンボル検索 | `tools/` のsubmodule。Vylineの実行時には使わない |
@@ -22,8 +22,8 @@ Vyline本体と、プロトコル、テーマ、プラグイン、調査ツー�
 
 ## どれから見るか
 
-- Vylineを使う、開発する：[vyline](https://github.com/nezumi0627/vyline)
-- プロトコルの実装を見る：[vyline-api](https://github.com/nezumi0627/vyline-api)
+- Vylineを使う、開発する：[vyline](https://github.com/almeki876/vyline)
+- プロトコルの実装を見る：[vyline-api](https://github.com/almeki876/vyline-api)
 - テーマやプラグインを作る：[vyline-theme](https://github.com/nezumi0627/vyline-theme) / [vyline-plugin](https://github.com/nezumi0627/vyline-plugin)
 - Windows版LINEの調査ツールを見る：[vyline-search](https://github.com/nezumi0627/vyline-search)
 

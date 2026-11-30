@@ -57,7 +57,7 @@ Vyline/
   apps/desktop/     React + Vite フロントエンド (state: lib/store.ts)
   backend/          Hono BFF (ロジック: service/lineService.ts)
   packages/
-    protocol/       → GIT SUBMODULE (= github.com/nezumi0627/vyline-api)
+    protocol/       → GIT SUBMODULE (= github.com/almeki876/vyline-api)
     plugin/         → GIT SUBMODULE (= github.com/nezumi0627/vyline-plugin) — sdk/ + examples/
     themes/         → GIT SUBMODULE (= github.com/nezumi0627/vyline-theme) — VyTheme プリセット
     line-types/     Thrift 型定義（生成物に準拠）
