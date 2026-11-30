@@ -3,7 +3,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/api/client";
+import { api, fetchCallWsTicket } from "@/api/client";
 import { tr as uiText } from "@/i18n";
 import { useStore } from "@/lib/store";
 import type { ActiveCall, CallUiState } from "@/utils/callAllowlist";
@@ -161,60 +161,67 @@ export function useCall(accountId: string | null) {
 
   const connectWs = useCallback(
     (sessionId: string, accId: string) => {
-      const url = `${WS_BASE}/line/${encodeURIComponent(accId)}/call/ws?sessionId=${encodeURIComponent(sessionId)}`;
-      const ws = new WebSocket(url);
-      ws.binaryType = "arraybuffer";
-      wsRef.current = ws;
-      ws.onmessage = (ev) => {
-        if (typeof ev.data === "string") {
-          try {
-            const j = JSON.parse(ev.data) as {
-              type?: string;
-              state?: string;
-              error?: string;
-              transport?: string;
-              participants?: unknown;
-            };
-            if (j.type === "state" && j.state) {
-              const nextState = mapState(j.state);
-              const transport =
-                j.transport === "planet" || j.transport === "andromeda" || j.transport === "unknown"
-                  ? j.transport
-                  : undefined;
-              const participants = readCallParticipants(j.participants);
-              setCall((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      state: nextState,
-                      ...(transport ? { transport } : {}),
-                      ...(participants ? { participants } : {}),
-                      ...(j.error ? { error: friendlyCallError(j.error) } : {}),
-                    }
-                  : prev,
-              );
-              if (nextState === "in-call" && !micStartedRef.current) {
-                micStartedRef.current = true;
-                startMicPipeline(ws);
+      void (async () => {
+        // サブデバイス接続では WS に認証ヘッダーを付けられないため、
+        // ワンタイムチケットを取得してクエリで渡す（所有者接続では不要）。
+        const ticket = await fetchCallWsTicket(accId, sessionId, "audio");
+        const url = `${WS_BASE}/line/${encodeURIComponent(accId)}/call/ws?sessionId=${encodeURIComponent(sessionId)}${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ""}`;
+        const ws = new WebSocket(url);
+        ws.binaryType = "arraybuffer";
+        wsRef.current = ws;
+        ws.onmessage = (ev) => {
+          if (typeof ev.data === "string") {
+            try {
+              const j = JSON.parse(ev.data) as {
+                type?: string;
+                state?: string;
+                error?: string;
+                transport?: string;
+                participants?: unknown;
+              };
+              if (j.type === "state" && j.state) {
+                const nextState = mapState(j.state);
+                const transport =
+                  j.transport === "planet" ||
+                  j.transport === "andromeda" ||
+                  j.transport === "unknown"
+                    ? j.transport
+                    : undefined;
+                const participants = readCallParticipants(j.participants);
+                setCall((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        state: nextState,
+                        ...(transport ? { transport } : {}),
+                        ...(participants ? { participants } : {}),
+                        ...(j.error ? { error: friendlyCallError(j.error) } : {}),
+                      }
+                    : prev,
+                );
+                if (nextState === "in-call" && !micStartedRef.current) {
+                  micStartedRef.current = true;
+                  startMicPipeline(ws);
+                }
               }
+            } catch {
+              /* */
             }
-          } catch {
-            /* */
+            return;
           }
-          return;
-        }
-        if (ev.data instanceof ArrayBuffer && ev.data.byteLength >= PCM_FRAME_BYTES / 4) {
-          playRemotePcm(ev.data);
-        }
-      };
-      ws.onopen = () => {
-        ws.send(JSON.stringify({ type: "ping" }));
-        // マイク権限の要求を通話開始直後に行い、許可ダイアログを早めに出す
-        if (!micStartedRef.current) {
-          micStartedRef.current = true;
-          startMicPipeline(ws);
-        }
-      };
+          if (ev.data instanceof ArrayBuffer && ev.data.byteLength >= PCM_FRAME_BYTES / 4) {
+            playRemotePcm(ev.data);
+          }
+        };
+        ws.onopen = () => {
+          ws.send(JSON.stringify({ type: "ping" }));
+          // マイク権限の要求を通話開始直後に行い、許可ダイアログを早めに出す
+          if (!micStartedRef.current) {
+            micStartedRef.current = true;
+            startMicPipeline(ws);
+          }
+        };
+      })();
     },
     [playRemotePcm, startMicPipeline],
   );

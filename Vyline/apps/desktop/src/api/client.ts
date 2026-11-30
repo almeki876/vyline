@@ -142,6 +142,33 @@ async function request<T>(
   }
 }
 
+/**
+ * 通話 WebSocket 用のワンタイムチケットを取得する。
+ * サブデバイスセッションがある場合のみ必要（ブラウザ WS は認証ヘッダーを
+ * 付けられない）。所有者（ローカル）接続では null を返し、従来どおり接続する。
+ * 取得に失敗した場合も null を返し、WS 側のエラーハンドリングに委ねる。
+ */
+export async function fetchCallWsTicket(
+  accountId: string,
+  sessionId: string,
+  media: "audio" | "video",
+): Promise<string | null> {
+  const hasSession =
+    typeof localStorage !== "undefined" &&
+    Boolean(localStorage.getItem("vyline:subdevice-session"));
+  if (!hasSession) return null;
+  try {
+    const res = await request<{ ok: boolean; ticket?: string }>(
+      "POST",
+      `/line/${accountId}/call/ws-ticket`,
+      { sessionId, media },
+    );
+    return res.ok && res.ticket ? res.ticket : null;
+  } catch {
+    return null;
+  }
+}
+
 async function requestBlobGet(path: string): Promise<Blob> {
   let response: Response;
   try {

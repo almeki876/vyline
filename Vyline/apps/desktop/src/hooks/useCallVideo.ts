@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeCallVideoFrame, encodeCallVideoFrame, type CallVideoState } from "@vyline/types";
+import { fetchCallWsTicket } from "@/api/client";
 import { tr as uiText } from "@/i18n";
 import { readCallParticipants, type ActiveCall } from "@/utils/callAllowlist";
 
@@ -84,6 +85,26 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
     if (localRef.current) localRef.current.srcObject = null;
   }, []);
 
+  // サブデバイス接続では WS に認証ヘッダーを付けられないため、
+  // 映像 WS 用のワンタイムチケットを先に取得しておく（所有者接続では不要）。
+  const [wsTicket, setWsTicket] = useState<{ sessionId: string; ticket: string | null } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!sessionId || !accountId) {
+      setWsTicket(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const ticket = await fetchCallWsTicket(accountId, sessionId, "video");
+      if (!cancelled) setWsTicket({ sessionId, ticket });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, sessionId]);
+
   useEffect(() => {
     setVideo(EMPTY_VIDEO);
     setHasImage(false);
@@ -92,9 +113,14 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
     setBusy(false);
     pendingRef.current = null;
     if (!sessionId || !accountId) return;
+    const hasSubdeviceSession =
+      typeof localStorage !== "undefined" &&
+      Boolean(localStorage.getItem("vyline:subdevice-session"));
+    if (hasSubdeviceSession && wsTicket?.sessionId !== sessionId) return;
+    const ticketQuery = wsTicket?.ticket ? `&ticket=${encodeURIComponent(wsTicket.ticket)}` : "";
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(
-      `${scheme}://${location.host}/line/${encodeURIComponent(accountId)}/call/ws?sessionId=${encodeURIComponent(sessionId)}&media=video`,
+      `${scheme}://${location.host}/line/${encodeURIComponent(accountId)}/call/ws?sessionId=${encodeURIComponent(sessionId)}&media=video${ticketQuery}`,
     );
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
@@ -398,7 +424,7 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       dispose();
       if (disposeRef.current === dispose) disposeRef.current = null;
     };
-  }, [accountId, sessionId, group, stopCamera]);
+  }, [accountId, sessionId, group, stopCamera, wsTicket]);
 
   const startCamera = useCallback(async () => {
     const ws = wsRef.current;

@@ -12,6 +12,7 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { logger } from "./logger.js";
+import { consumeCallWsTicket } from "./service/callWsTicket.js";
 import { authRouter } from "./api/auth.js";
 import { lineRouter } from "./api/lineMediaCompat.js";
 import { agentIRouter } from "./api/agentI.js";
@@ -506,11 +507,28 @@ export default {
           (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""),
           request.headers.get("x-vyline-installation-id") ?? undefined,
         );
-        if (!device) {
-          return new Response("subdevice authentication required", { status: 401 });
-        }
-        if (device.accountId !== accountId) {
-          return new Response("subdevice account mismatch", { status: 403 });
+        if (device) {
+          if (device.accountId !== accountId) {
+            return new Response("subdevice account mismatch", { status: 403 });
+          }
+        } else {
+          // ブラウザ WS はヘッダーを付けられないため、認証済み API で発行した
+          // ワンタイムチケット（クエリ）でも接続を許可する。
+          const ticketParam = url.searchParams.get("ticket");
+          const ticketSessionId = url.searchParams.get("sessionId");
+          const ticketMedia = url.searchParams.get("media");
+          const ticketOk =
+            ticketParam !== null &&
+            ticketSessionId !== null &&
+            (ticketMedia === null || ticketMedia === "video") &&
+            consumeCallWsTicket(ticketParam, {
+              accountId,
+              sessionId: ticketSessionId,
+              media: ticketMedia === "video" ? "video" : "audio",
+            });
+          if (!ticketOk) {
+            return new Response("subdevice authentication required", { status: 401 });
+          }
         }
       }
       const sessionId = url.searchParams.get("sessionId");
