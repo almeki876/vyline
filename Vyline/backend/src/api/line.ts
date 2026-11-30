@@ -75,6 +75,7 @@ import {
   searchStoredMessages,
 } from "../storage/chatStore.js";
 import { fetchLinkPreview, readLinkPreviewImage } from "../service/linkPreviewService.js";
+import { issueCallWsTicket } from "../service/callWsTicket.js";
 import { getProxyConfig, setProxyConfig } from "../proxyConfig.js";
 import { getFeatureLocks, unbanCreateGroup } from "../storage/featureLocks.js";
 import {
@@ -2731,6 +2732,24 @@ lineRouter.post("/:accountId/call/answer", async (c) => {
   } catch (err) {
     return handleError(err, c);
   }
+});
+
+// 通話 WebSocket 用ワンタイムチケットの発行。
+// ブラウザ WS は Authorization ヘッダーを付けられないため、サブデバイスは
+// この API（通常のヘッダー認証・LAN ミドルウェア配下）で短命チケットを取り、
+// WS 接続時にクエリで渡す。ローカル（所有者）では不要だが発行自体は害がない。
+lineRouter.post("/:accountId/call/ws-ticket", async (c) => {
+  const accountId = c.req.param("accountId");
+  const body = await c.req.json<{ sessionId?: string; media?: string }>();
+  if (!body.sessionId) return c.json({ ok: false, error: "sessionId required" }, 400);
+  if (body.media !== undefined && body.media !== "audio" && body.media !== "video")
+    return c.json({ ok: false, error: "media must be audio or video" }, 400);
+  const issued = issueCallWsTicket({
+    accountId,
+    sessionId: body.sessionId,
+    media: body.media ?? "audio",
+  });
+  return c.json({ ok: true, ticket: issued.ticket, expiresIn: issued.expiresInSeconds });
 });
 
 lineRouter.post("/:accountId/call/end", async (c) => {
