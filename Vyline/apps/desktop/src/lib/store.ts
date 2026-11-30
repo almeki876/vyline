@@ -615,12 +615,11 @@ function messagePreview(m: Message): string {
 
 export const UPDATE_NOTES = {
   version: PRODUCT_VERSION,
-  title: `Vyline ${PRODUCT_VERSION} — 通話の着信応答とビデオ通話に対応`,
+  title: `Vyline ${PRODUCT_VERSION} — 多言語対応の完成と内部整備`,
   items: [
-    "着信通話に応答できるようになりました（着信バナーから応答・拒否）",
-    "グループ通話とビデオ通話に対応しました",
-    "通話の録音・録画と、設定の「通話記録」を追加しました",
-    "E2EE送信の復旧処理とリアクション詳細表示を改善しました",
+    "通話の録画まわりなど、1.2.4 で追加した画面が全11言語で表示されるようになりました",
+    "MCP の基盤を整備しました（使えるツールと動作は変わりません）",
+    "ドキュメントとリリースノートの案内を最新の状態にそろえました",
   ],
 };
 
