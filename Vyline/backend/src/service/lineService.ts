@@ -72,6 +72,7 @@ import {
   normalizeIncomingCall,
   rememberIncomingCall,
   finishIncomingCall,
+  findIncomingCall,
 } from "../call/incomingCallRegistry.js";
 import {
   ensureValidE2EEIdentity,
@@ -6695,6 +6696,41 @@ export async function startDirectCall(
     }
     throw err;
   }
+}
+
+/** Talk Operation で通知された 1:1 着信へ応答する。 */
+export async function answerDirectCall(
+  accountId: string,
+  callMid: string,
+): Promise<import("../call/callManager.js").CallSessionSnapshot> {
+  const incoming = findIncomingCall(accountId, callMid);
+  if (!incoming) throw new Error("着信が見つからないか、すでに終了しています");
+  // 実機ログで CANCEL が届かず残存した着信への応答試行（77分後）が PLANET タイムアウトに
+  // なった。stale な着信は即時エラーにして 10s の無駄なシグナリングをしない。
+  if (Date.now() - incoming.receivedAt > 120_000) {
+    finishIncomingCall(accountId, callMid);
+    throw new Error("着信はすでに終了しています");
+  }
+  if (!incoming.route) throw new Error("この着信には応答用の通話ルートがありません");
+  if (!incoming.communicationId) throw new Error("この着信には応答用の communicationId がありません");
+  if (!incoming.callerMid.startsWith("u")) throw new Error("1:1 着信のみ応答できます");
+
+  await assertChatUnlocked(accountId, incoming.chatMid);
+  const client = requireClient(accountId);
+  const { startManagedIncomingCall } = await import("../call/callManager.js");
+  const { getVylineProfile } = await import("../vyline/profileBridge.js");
+  const session = await startManagedIncomingCall({
+    accountId,
+    client,
+    callerMid: incoming.callerMid,
+    callId: incoming.communicationId,
+    route: incoming.route,
+    kind: incoming.callType === "video" ? "VIDEO" : "AUDIO",
+    desktopProfile: getVylineProfile(),
+  });
+  // Keep the notification retryable until signaling has actually reached in-call.
+  finishIncomingCall(accountId, callMid);
+  return session;
 }
 
 export async function stopDirectCall(accountId: string, sessionId: string): Promise<void> {

@@ -7,7 +7,8 @@ import type { CallSession, CallSessionState } from "@vyline/protocol/stack/call"
 import type { PcmFrame } from "@vyline/protocol/stack/call";
 import { bufferSource, type AudioSource } from "@vyline/protocol/stack/call";
 import { decodeCallVideoFrame, type CallVideoState } from "@vyline/types";
-import { createDirectCallSession } from "./sessionFactory.js";
+import { createDirectCallSession, createIncomingDirectCallSession } from "./sessionFactory.js";
+import { clearIncomingCalls } from "./incomingCallRegistry.js";
 import type { VylineClient } from "@vyline/protocol";
 import { randomUUID } from "node:crypto";
 import { childLogger } from "../logger.js";
@@ -273,6 +274,7 @@ export async function startManagedCall(opts: {
   const kind = opts.kind ?? "AUDIO";
   const release = reserveAccount(opts.accountId);
   try {
+    clearIncomingCalls(opts.accountId);
     const existing = [...(byAccount.get(opts.accountId) ?? [])]
       .map((id) => sessions.get(id))
       .find((c) => {
@@ -335,6 +337,72 @@ export async function startManagedCall(opts: {
     );
 
     return snapshot(call);
+  } finally {
+    release();
+  }
+}
+
+export async function startManagedIncomingCall(opts: {
+  accountId: string;
+  client: VylineClient;
+  callerMid: string;
+  callId: string;
+  route: Parameters<typeof createIncomingDirectCallSession>[1]["route"];
+  kind?: "AUDIO" | "VIDEO";
+  desktopProfile?: DesktopProfile;
+}): Promise<CallSessionSnapshot> {
+  const release = reserveAccount(opts.accountId);
+  try {
+    const kind = opts.kind ?? "AUDIO";
+
+    // VERIFY 応答が 10s でタイムアウトすることがある（実機で確認）。
+    // 1回きりで諦めず、セッションを作り直して再試行する（毎回新しい ephemeral 鍵）。
+    const maxAttempts = 3;
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const created = await createIncomingDirectCallSession(opts.client, {
+        callerMid: opts.callerMid,
+        callId: opts.callId,
+        route: opts.route,
+        kind,
+        ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
+      });
+      const sessionId = randomUUID();
+      const call: ManagedCall = {
+        sessionId,
+        accountId: opts.accountId,
+        to: opts.callerMid,
+        kind,
+        session: created.session,
+        state: "idle",
+        transport: created.transportKind,
+        startedAt: Date.now(),
+        wsClients: new Set(),
+        micQueue: [],
+        micWaiters: [],
+        micClosed: false,
+        micFrames: 0,
+        remoteFrames: 0,
+        videoClients: new Set(),
+      };
+
+      sessions.set(sessionId, call);
+      if (!byAccount.has(opts.accountId)) byAccount.set(opts.accountId, new Set());
+      byAccount.get(opts.accountId)!.add(sessionId);
+      attachSessionEvents(call);
+      call.startTask = runCallStart(call);
+      broadcastState(call);
+
+      await call.startTask;
+      if (call.session.state === "in-call") return snapshot(call);
+      lastError = call.error ? new Error(call.error) : new Error("incoming call signaling failed");
+      log.warn(
+        { sessionId, accountId: opts.accountId, attempt, maxAttempts, err: lastError },
+        "incoming call signaling failed, retrying with a fresh session",
+      );
+      cleanupCall(sessionId);
+    }
+    throw lastError ?? new Error("incoming call signaling failed");
   } finally {
     release();
   }
