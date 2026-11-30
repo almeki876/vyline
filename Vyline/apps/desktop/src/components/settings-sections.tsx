@@ -2817,7 +2817,7 @@ function InfoSection() {
           <p className="mt-1 font-mono text-sm text-[var(--vy-text-dim)]">
             {BUILD_COMMIT_SHA !== "unknown" ? (
               <a
-                href={`https://github.com/nezumi0627/Vyline/commit/${BUILD_COMMIT_SHA}`}
+                href={`https://github.com/almeki876/vyline/commit/${BUILD_COMMIT_SHA}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 title={uiText("このビルドのGitHubコミットを開く")}
