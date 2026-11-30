@@ -10,7 +10,7 @@ const root = resolve(import.meta.dir, "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
   version: string;
 };
-const arch = process.arch;
+const arch = process.env.VYLINE_MACOS_ARCH ?? process.arch;
 if (arch !== "arm64" && arch !== "x64") {
   throw new Error(`Unsupported macOS architecture: ${arch}`);
 }
