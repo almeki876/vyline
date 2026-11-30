@@ -4,9 +4,14 @@
 
 import type { ServerWebSocket } from "bun";
 import type { CallSession, CallSessionState } from "@vyline/protocol/stack/call";
-import type { PcmFrame } from "@vyline/protocol/stack/call";
+import type { EncodedVideoFrame, PcmFrame } from "@vyline/protocol/stack/call";
 import { bufferSource, type AudioSource } from "@vyline/protocol/stack/call";
-import { decodeCallVideoFrame, type CallParticipant, type CallVideoState } from "@vyline/types";
+import {
+  decodeCallVideoFrame,
+  encodeCallVideoFrame,
+  type CallParticipant,
+  type CallVideoState,
+} from "@vyline/types";
 import {
   createDirectCallSession,
   createGroupCallSession,
@@ -58,6 +63,12 @@ interface ManagedCall {
   startTask?: Promise<void>;
   micFrames: number;
   remoteFrames: number;
+  /** ブラウザ映像 → Planet 送信用キュー（キーフレーム待ち管理を含む） */
+  videoQueue: EncodedVideoFrame[];
+  videoNeedsKey: boolean;
+  videoSendTask?: Promise<void> | undefined;
+  /** 受信映像の backpressure で脱落したクライアント（次キーフレームまで送らない） */
+  videoClientNeedsKey: Set<string>;
 }
 
 export interface CallWsData {
@@ -272,6 +283,40 @@ async function startMediaLoops(call: ManagedCall) {
       void call.session.end("remote-ended").catch(() => undefined);
     }
   });
+
+  // 相手映像 → ブラウザ映像クライアントへ中継（backpressure 時は次のキーフレームまで脱落）
+  if (call.session.videoState.available) {
+    void (async () => {
+      for await (const frame of call.session.receivedVideo()) {
+        const packet = encodeCallVideoFrame(frame);
+        const source = frame.sourceMid ?? "";
+        for (const ws of call.videoClients) {
+          if (ws.getBufferedAmount() > 1024 * 1024) {
+            call.videoClientNeedsKey.add(source);
+            continue;
+          }
+          if (call.videoClientNeedsKey.has(source)) {
+            if (!frame.key) continue;
+            call.videoClientNeedsKey.delete(source);
+          }
+          try {
+            ws.send(packet);
+          } catch {
+            /* disconnected client */
+          }
+        }
+      }
+    })().catch((err) => {
+      log.warn({ err, sessionId: call.sessionId }, "video receive loop ended");
+      for (const ws of call.videoClients) {
+        try {
+          ws.send(JSON.stringify({ type: "video-error", error: "映像を受信できませんでした" }));
+        } catch {
+          /* disconnected client */
+        }
+      }
+    });
+  }
 }
 
 export async function startManagedCall(opts: {
@@ -333,6 +378,9 @@ export async function startManagedCall(opts: {
       micFrames: 0,
       remoteFrames: 0,
       videoClients: new Set(),
+      videoQueue: [],
+      videoNeedsKey: true,
+      videoClientNeedsKey: new Set(),
     };
 
     sessions.set(sessionId, call);
@@ -402,6 +450,9 @@ export async function startManagedIncomingCall(opts: {
         micFrames: 0,
         remoteFrames: 0,
         videoClients: new Set(),
+        videoQueue: [],
+        videoNeedsKey: true,
+        videoClientNeedsKey: new Set(),
       };
 
       sessions.set(sessionId, call);
@@ -443,6 +494,7 @@ function cleanupCall(sessionId: string) {
   const call = sessions.get(sessionId);
   if (!call) return;
   call.micClosed = true;
+  call.videoQueue = [];
   for (const w of call.micWaiters) w(null);
   for (const ws of call.wsClients) {
     try {
@@ -593,6 +645,44 @@ function ingestCallVideoPacket(ws: ServerWebSocket<CallWsData>, data: ArrayBuffe
   if (frame.sourceMid !== undefined) return;
   if (ws.data.videoEnabled !== true) return;
   broadcastVideo(call, data.byteLength ? new Uint8Array(data) : new Uint8Array(), ws);
+
+  // Planet（LINE 相手）へも転送する。キーフレームから開始し、詰まったら作り直す。
+  if (call.videoQueue.length >= 2) {
+    call.videoQueue = [];
+    call.videoNeedsKey = true;
+    if (!frame.key) {
+      try {
+        ws.send(JSON.stringify({ type: "video-keyframe" }));
+      } catch {
+        /* disconnected client */
+      }
+      return;
+    }
+  }
+  if (call.videoNeedsKey && !frame.key) return;
+  call.videoNeedsKey = false;
+  call.videoQueue.push({
+    data: frame.data,
+    key: frame.key,
+    timestamp: frame.timestamp,
+    ...(frame.rotation !== undefined ? { rotation: frame.rotation } : {}),
+  });
+  if (!call.videoSendTask) {
+    call.videoSendTask = (async () => {
+      while (call.videoQueue.length && sessions.get(call.sessionId) === call) {
+        const next = call.videoQueue.shift()!;
+        await call.session.sendVideo(next);
+      }
+    })()
+      .catch((err) => {
+        log.warn({ err, sessionId: call.sessionId }, "protocol video send failed");
+        call.videoQueue = [];
+        call.videoNeedsKey = true;
+      })
+      .finally(() => {
+        call.videoSendTask = undefined;
+      });
+  }
 }
 
 function setVideoEnabled(ws: ServerWebSocket<CallWsData>, enabled: boolean): void {
@@ -600,6 +690,8 @@ function setVideoEnabled(ws: ServerWebSocket<CallWsData>, enabled: boolean): voi
   const call = sessions.get(ws.data.sessionId);
   if (!call || call.accountId !== ws.data.accountId || call.kind !== "VIDEO") return;
   ws.data.videoEnabled = enabled;
+  // Planet 側の映像も追随させる（sendVideo は localVideoEnabled が前提）
+  void call.session.setVideoEnabled(enabled).catch(() => undefined);
   broadcastVideoState(call);
 }
 

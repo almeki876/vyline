@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useStore, displayName, shouldMaskStreamerAvatars, type Message } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useCall } from "@/hooks/useCall";
+import { useCallVideo } from "@/hooks/useCallVideo";
 import { api } from "@/api/client";
 import { useVirtualList, type VirtualRow } from "@/hooks/useVirtualList";
 import { createChatMessageSelector } from "@/lib/chatMessageSelector";
@@ -143,6 +144,7 @@ function ChatAreaBase() {
   const removeAnnouncement = useStore((s) => s.removeAnnouncement);
 
   const { call, startCall, answerCall, endCall, setMuted } = useCall(accountId);
+  const callVideo = useCallVideo(accountId, call);
   const incomingCall = useStore((s) => s.incomingCall);
   const dismissIncomingCall = useStore((s) => s.dismissIncomingCall);
   const [callHint, setCallHint] = useState<string | null>(null);
@@ -1112,6 +1114,15 @@ function ChatAreaBase() {
             error={call.error}
             onClose={() => void handleEndCall()}
             onMutedChange={setMuted}
+            video={{
+              localRef: callVideo.localRef,
+              remoteRef: callVideo.remoteRef,
+              hasImage: callVideo.hasImage,
+              localEnabled: callVideo.localEnabled,
+              error: callVideo.error,
+              onToggleCamera: callVideo.toggleCamera,
+              onSwitchCamera: callVideo.switchCamera,
+            }}
           />
         </Suspense>
       )}

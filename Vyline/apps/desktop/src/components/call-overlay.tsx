@@ -1,8 +1,18 @@
 import { tr as uiText } from "@/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Avatar } from "@/components/vy-ui";
 import { IconPhone, IconVideo, IconMic, IconMicOff } from "@/components/icons";
 import type { CallUiState } from "@/utils/callAllowlist";
+
+export interface CallVideoUi {
+  localRef: RefObject<HTMLVideoElement | null>;
+  remoteRef: RefObject<HTMLCanvasElement | null>;
+  hasImage: boolean;
+  localEnabled: boolean;
+  error?: string;
+  onToggleCamera: () => void;
+  onSwitchCamera: () => void;
+}
 
 function fmt(sec: number) {
   const m = Math.floor(sec / 60);
@@ -43,6 +53,7 @@ export function CallOverlay({
   error,
   onClose,
   onMutedChange,
+  video,
 }: {
   kind: "voice" | "video";
   name: string;
@@ -53,6 +64,7 @@ export function CallOverlay({
   error?: string;
   onClose: () => void;
   onMutedChange?: (muted: boolean) => void;
+  video?: CallVideoUi;
 }) {
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -81,7 +93,24 @@ export function CallOverlay({
 
   return (
     <div className="vy-fade-in fixed inset-0 z-[60] flex flex-col items-center justify-between bg-[var(--vy-bg)]/95 px-6 py-12 backdrop-blur-xl">
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+      {kind === "video" && video && (
+        <>
+          <canvas
+            ref={video.remoteRef}
+            className={`absolute inset-0 h-full w-full object-contain ${video.hasImage ? "" : "hidden"}`}
+            aria-label={uiText("相手の映像")}
+          />
+          <video
+            ref={video.localRef}
+            autoPlay
+            playsInline
+            muted
+            className={`absolute bottom-32 right-6 h-40 w-28 rounded-xl object-cover ring-1 ring-[var(--vy-border)] ${video.localEnabled ? "" : "hidden"}`}
+            aria-label={uiText("自分の映像")}
+          />
+        </>
+      )}
+      <div className="relative flex flex-1 flex-col items-center justify-center gap-6 text-center">
         <div className="relative">
           {!connected && state !== "failed" && (
             <span
@@ -90,12 +119,14 @@ export function CallOverlay({
               aria-hidden
             />
           )}
-          <Avatar glyph={glyph} color={color} size={128} imageUrl={imageUrl} />
+          {!(kind === "video" && video?.hasImage) && (
+            <Avatar glyph={glyph} color={color} size={128} imageUrl={imageUrl} />
+          )}
         </div>
         <div>
           <h2 className="text-2xl font-bold">{name}</h2>
           <p className="mt-2 text-sm text-[var(--vy-text-dim)]">
-            {error ?? statusLabel(state, kind)}
+            {error ?? video?.error ?? statusLabel(state, kind)}
           </p>
           {connected && (
             <p
@@ -108,7 +139,7 @@ export function CallOverlay({
         </div>
       </div>
 
-      <div className="flex items-center gap-5">
+      <div className="relative flex items-center gap-5">
         <button
           type="button"
           onClick={() => setMuted((m) => !m)}
@@ -117,14 +148,32 @@ export function CallOverlay({
         >
           {muted ? <IconMicOff size={22} /> : <IconMic size={22} />}
         </button>
-        {kind === "video" && (
-          <button
-            type="button"
-            aria-label={uiText("カメラ切替")}
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--vy-surface-2)] text-[var(--vy-text)] transition-transform hover:scale-105 active:scale-95"
-          >
-            <IconVideo size={22} />
-          </button>
+        {kind === "video" && video && (
+          <>
+            <button
+              type="button"
+              onClick={video.onToggleCamera}
+              aria-label={video.localEnabled ? uiText("カメラをオフ") : uiText("カメラをオン")}
+              className={`flex h-14 w-14 items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 ${
+                video.localEnabled
+                  ? "text-white"
+                  : "bg-[var(--vy-surface-2)] text-[var(--vy-text)]"
+              }`}
+              style={video.localEnabled ? { background: "var(--vy-accent)" } : undefined}
+            >
+              <IconVideo size={22} />
+            </button>
+            {video.localEnabled && (
+              <button
+                type="button"
+                onClick={video.onSwitchCamera}
+                aria-label={uiText("カメラ切替")}
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--vy-surface-2)] text-[var(--vy-text)] transition-transform hover:scale-105 active:scale-95"
+              >
+                <IconVideo size={22} />
+              </button>
+            )}
+          </>
         )}
         <button
           type="button"
