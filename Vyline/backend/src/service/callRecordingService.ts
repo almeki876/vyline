@@ -108,14 +108,7 @@ async function retryCallRecordingTransfer(owner: string, id: string) {
   try {
     return await getCallRecordingStore().transfer(owner, id, async (path, row) => {
       const connection = await getRecordingSettings().connection(owner, row.targetId!);
-      await uploadWebDavRecording(
-        connection,
-        owner,
-        id,
-        recordingExtension(row),
-        path,
-        row.bytes,
-      );
+      await uploadWebDavRecording(connection, owner, id, recordingExtension(row), path, row.bytes);
     });
   } finally {
     transferring = false;

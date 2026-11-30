@@ -1,8 +1,8 @@
-> このガイドは tqmane/vyline フォークの「Android Docker 完全構築ガイド」を移植したものです（出典: https://docs-vyline.tqmane.dev/docs/android-complete/）。イメージ参照は本リポジトリのビルド（ghcr.io/almeki876/vyline）に合わせて置き換えてあります。
+> このガイドは tqmane/vyline フォークの「Android Docker 完全構築ガイド」を移植したものです（出典: <https://docs-vyline.tqmane.dev/docs/android-complete/>）。イメージ参照は本リポジトリのビルド（ghcr.io/almeki876/vyline）に合わせて置き換えてあります。
 
 # Vyline を Android 上の Docker で動かすための完全構築ガイド
 
-> 対象リポジトリ: https://github.com/tqmane/vyline  
+> 対象リポジトリ: <https://github.com/tqmane/vyline>  
 > 文書作成日: 2026-09-01  
 > 対象アーキテクチャ: Android / arm64 (aarch64)  
 > 主な検証実績: OnePlus 9 Pro / Snapdragon 888 / カスタム Linux 5.4.254 QGKI 系カーネル / root / Termux / Ubuntu real chroot / Docker / Portainer / Vyline
@@ -104,7 +104,7 @@ KVM は Vyline には不要です。過去の OnePlus 9 Pro では `CONFIG_KVM=y
 
 リポジトリ:
 
-- https://github.com/tqmane/vyline
+- <https://github.com/tqmane/vyline>
 
 主要ファイル:
 
@@ -2189,13 +2189,13 @@ Portainer
 
 ## Vyline
 
-- Repository: https://github.com/tqmane/vyline
-- README: https://github.com/tqmane/vyline/blob/main/README.md
-- Dockerfile: https://github.com/tqmane/vyline/blob/main/Dockerfile
-- Docker Compose: https://github.com/tqmane/vyline/blob/main/docker-compose.yml
-- Portainer Compose: https://github.com/tqmane/vyline/blob/main/docker-compose.portainer.yml
-- Docker entrypoint: https://github.com/tqmane/vyline/blob/main/docker-entrypoint.sh
-- Container workflow: https://github.com/tqmane/vyline/blob/main/.github/workflows/container.yml
+- Repository: <https://github.com/tqmane/vyline>
+- README: <https://github.com/tqmane/vyline/blob/main/README.md>
+- Dockerfile: <https://github.com/tqmane/vyline/blob/main/Dockerfile>
+- Docker Compose: <https://github.com/tqmane/vyline/blob/main/docker-compose.yml>
+- Portainer Compose: <https://github.com/tqmane/vyline/blob/main/docker-compose.portainer.yml>
+- Docker entrypoint: <https://github.com/tqmane/vyline/blob/main/docker-entrypoint.sh>
+- Container workflow: <https://github.com/tqmane/vyline/blob/main/.github/workflows/container.yml>
 
 ---
 
@@ -2203,7 +2203,7 @@ Portainer
 
 この文書には2種類の情報が含まれます。
 
-### A. 現行 `tqmane/vyline` リポジトリで確認した仕様
+## A. 現行 `tqmane/vyline` リポジトリで確認した仕様
 
 - GHCR multi-arch
 - Dockerfile
@@ -2213,7 +2213,7 @@ Portainer
 - bind-mount ownership repair
 - image update flow
 
-### B. Android / OnePlus 9 Pro 実機で過去に検証した構築情報
+## B. Android / OnePlus 9 Pro 実機で過去に検証した構築情報
 
 - custom kernel の container config
 - Termux + Ubuntu real chroot

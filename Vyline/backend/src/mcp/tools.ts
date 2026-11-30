@@ -122,7 +122,11 @@ const MID_SCHEMA = {
 } as const;
 const MID_PATTERN = /^[ucr][A-Za-z0-9_-]+$/i;
 
-function stringArg(args: Record<string, unknown>, key: string, required: boolean): string | undefined {
+function stringArg(
+  args: Record<string, unknown>,
+  key: string,
+  required: boolean,
+): string | undefined {
   const value = args[key];
   if (value === undefined) {
     if (required) throw new Error(`missing required argument: ${key}`);

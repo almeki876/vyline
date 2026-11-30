@@ -162,7 +162,7 @@ function Library({ owner }: { owner: string }) {
                 {" · "}
                 <span>
                   {item.expiresAt === null
-                      ? "無期限"
+                    ? "無期限"
                     : `保存期限 ${new Date(item.expiresAt).toLocaleDateString("ja-JP")}`}
                 </span>
                 {" · "}

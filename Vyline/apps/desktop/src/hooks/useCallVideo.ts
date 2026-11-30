@@ -335,7 +335,10 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
           metrics.droppedFrames++;
           return;
         }
-        metrics.decodeQueueHighWater = Math.max(metrics.decodeQueueHighWater, decoder.decodeQueueSize);
+        metrics.decodeQueueHighWater = Math.max(
+          metrics.decodeQueueHighWater,
+          decoder.decodeQueueSize,
+        );
         if (decoder.decodeQueueSize > 8 && !frame.key) {
           metrics.decoderQueueDrops++;
           metrics.droppedFrames++;
@@ -424,7 +427,14 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
           framerate,
           latencyMode: "realtime",
         },
-        { codec: "vp8", width: 640, height: 360, bitrate: 450_000, framerate, latencyMode: "realtime" },
+        {
+          codec: "vp8",
+          width: 640,
+          height: 360,
+          bitrate: 450_000,
+          framerate,
+          latencyMode: "realtime",
+        },
       ];
       let config: VideoEncoderConfig | undefined;
       // Prefer software to leave the encoder available for a simultaneous MediaRecorder.
@@ -507,7 +517,10 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
           metrics.encoderOutputs++;
           metrics.encoderOutputBytes += chunk.byteLength;
           if (chunk.type === "key") metrics.encoderKeyFrames++;
-          metrics.videoWsBufferedHighWater = Math.max(metrics.videoWsBufferedHighWater, ws.bufferedAmount);
+          metrics.videoWsBufferedHighWater = Math.max(
+            metrics.videoWsBufferedHighWater,
+            ws.bufferedAmount,
+          );
           if (ws.bufferedAmount > 256 * 1024) {
             metrics.videoWsBufferDrops++;
             waitingKey = true;
@@ -548,12 +561,11 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
       const pump = (now: number) => {
         if (attempt !== attemptRef.current || !wantCameraRef.current) return;
         animationRef.current = requestAnimationFrame(pump);
-        if (
-          pendingRef.current !== null ||
-          now - lastTime < 1000 / framerate
-        )
-          return;
-        metrics.encodeQueueHighWater = Math.max(metrics.encodeQueueHighWater, encoder.encodeQueueSize);
+        if (pendingRef.current !== null || now - lastTime < 1000 / framerate) return;
+        metrics.encodeQueueHighWater = Math.max(
+          metrics.encodeQueueHighWater,
+          encoder.encodeQueueSize,
+        );
         if (encoder.encodeQueueSize >= 2) {
           metrics.encodeQueueSkips++;
           return;
@@ -562,7 +574,10 @@ export function useCallVideo(accountId: string | null, call: ActiveCall | null) 
         // Match the codec dimensions with a native browser canvas, preserving aspect ratio.
         context.fillStyle = "black";
         context.fillRect(0, 0, outputWidth, outputHeight);
-        const ratio = Math.min(outputWidth / preview.videoWidth, outputHeight / preview.videoHeight);
+        const ratio = Math.min(
+          outputWidth / preview.videoWidth,
+          outputHeight / preview.videoHeight,
+        );
         const frameWidth = preview.videoWidth * ratio;
         const frameHeight = preview.videoHeight * ratio;
         context.drawImage(

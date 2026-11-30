@@ -118,7 +118,10 @@ async function importRsaKey(jwk: JwkEntry): Promise<CryptoKey> {
     ext: true,
     key_ops: ["verify"],
   };
-  const keyObj = createPublicKey({ key: publicJwk as unknown as Record<string, unknown>, format: "jwk" });
+  const keyObj = createPublicKey({
+    key: publicJwk as unknown as Record<string, unknown>,
+    format: "jwk",
+  });
   const spki = keyObj.export({ type: "spki", format: "der" });
   return crypto.subtle.importKey(
     "spki",

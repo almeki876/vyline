@@ -2081,7 +2081,9 @@ export const MessageBubble = memo(
                                   className="flex items-center gap-1 rounded-full bg-[var(--vy-surface-2)] px-2 py-0.5 text-[0.7rem] text-[var(--vy-text-dim)] transition-colors hover:text-[var(--vy-text)] focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none"
                                 >
                                   <span>{name}</span>
-                                  <span className="opacity-70">{formatTime(reaction.atMillis)}</span>
+                                  <span className="opacity-70">
+                                    {formatTime(reaction.atMillis)}
+                                  </span>
                                 </button>
                               );
                             })}

@@ -165,9 +165,7 @@ export function CallOverlay({
               onClick={video.onToggleCamera}
               aria-label={video.localEnabled ? uiText("カメラをオフ") : uiText("カメラをオン")}
               className={`flex h-14 w-14 items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 ${
-                video.localEnabled
-                  ? "text-white"
-                  : "bg-[var(--vy-surface-2)] text-[var(--vy-text)]"
+                video.localEnabled ? "text-white" : "bg-[var(--vy-surface-2)] text-[var(--vy-text)]"
               }`}
               style={video.localEnabled ? { background: "var(--vy-accent)" } : undefined}
             >

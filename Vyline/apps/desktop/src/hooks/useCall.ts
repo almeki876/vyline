@@ -131,23 +131,26 @@ export function useCall(accountId: string | null) {
     });
   }, []);
 
-  const playRemotePcm = useCallback((buf: ArrayBuffer) => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    const samples = new Int16Array(buf);
-    const floats = new Float32Array(samples.length);
-    for (let i = 0; i < samples.length; i++) {
-      floats[i] = (samples[i] ?? 0) / 0x8000;
-    }
-    const audioBuf = ctx.createBuffer(1, floats.length, 48000);
-    audioBuf.copyToChannel(floats, 0);
-    const src = ctx.createBufferSource();
-    src.buffer = audioBuf;
-    src.connect(getPlaybackBus(ctx));
-    const t = Math.max(ctx.currentTime, playbackTimeRef.current);
-    src.start(t);
-    playbackTimeRef.current = t + audioBuf.duration;
-  }, [getPlaybackBus]);
+  const playRemotePcm = useCallback(
+    (buf: ArrayBuffer) => {
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      const samples = new Int16Array(buf);
+      const floats = new Float32Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        floats[i] = (samples[i] ?? 0) / 0x8000;
+      }
+      const audioBuf = ctx.createBuffer(1, floats.length, 48000);
+      audioBuf.copyToChannel(floats, 0);
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(getPlaybackBus(ctx));
+      const t = Math.max(ctx.currentTime, playbackTimeRef.current);
+      src.start(t);
+      playbackTimeRef.current = t + audioBuf.duration;
+    },
+    [getPlaybackBus],
+  );
 
   const connectWs = useCallback(
     (sessionId: string, accId: string) => {

@@ -67,7 +67,9 @@ function wireDebug(direction: "in" | "out" | "group"): (event: Record<string, un
             ...(typeof event.rtpPayloadType === "number"
               ? { rtpPayloadType: event.rtpPayloadType }
               : {}),
-            ...(typeof event.rtpSecondByte === "number" ? { rtpSecondByte: event.rtpSecondByte } : {}),
+            ...(typeof event.rtpSecondByte === "number"
+              ? { rtpSecondByte: event.rtpSecondByte }
+              : {}),
             ...(typeof event.expectedPayloadType === "number"
               ? { expectedPayloadType: event.expectedPayloadType }
               : {}),
@@ -95,7 +97,9 @@ function wireDebug(direction: "in" | "out" | "group"): (event: Record<string, un
         ...(typeof event.rtpPort === "number" ? { rtpPort: event.rtpPort } : {}),
         ...(typeof event.rtcpId === "number" ? { rtcpId: event.rtcpId } : {}),
         ...(typeof event.payloadType === "number" ? { payloadType: event.payloadType } : {}),
-        ...(typeof event.rtpPayloadType === "number" ? { rtpPayloadType: event.rtpPayloadType } : {}),
+        ...(typeof event.rtpPayloadType === "number"
+          ? { rtpPayloadType: event.rtpPayloadType }
+          : {}),
         ...(typeof event.rtpSecondByte === "number" ? { rtpSecondByte: event.rtpSecondByte } : {}),
         ...(typeof event.ssrc === "number" ? { ssrc: event.ssrc } : {}),
         ...(typeof event.groupDataSsrc === "number" ? { groupDataSsrc: event.groupDataSsrc } : {}),

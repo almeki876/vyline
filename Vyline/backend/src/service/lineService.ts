@@ -4604,7 +4604,9 @@ function isRetryPlainError(error: unknown): boolean {
  */
 function canRetryPlainSend(chatMid: string, error: unknown): boolean {
   const isGroup = chatMid.startsWith("c") || chatMid.startsWith("r");
-  return isRetryPlainError(error) || (!isGroup && protocolErrorText(error).includes("Not support E2EE"));
+  return (
+    isRetryPlainError(error) || (!isGroup && protocolErrorText(error).includes("Not support E2EE"))
+  );
 }
 
 /**
@@ -6757,7 +6759,8 @@ export async function answerDirectCall(
     throw new Error("着信はすでに終了しています");
   }
   if (!incoming.route) throw new Error("この着信には応答用の通話ルートがありません");
-  if (!incoming.communicationId) throw new Error("この着信には応答用の communicationId がありません");
+  if (!incoming.communicationId)
+    throw new Error("この着信には応答用の communicationId がありません");
   if (!incoming.callerMid.startsWith("u")) throw new Error("1:1 着信のみ応答できます");
 
   await assertChatUnlocked(accountId, incoming.chatMid);

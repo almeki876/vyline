@@ -144,8 +144,15 @@ function ChatAreaBase() {
   const announcements = useStore((s) => s.announcements);
   const removeAnnouncement = useStore((s) => s.removeAnnouncement);
 
-  const { call, startCall, answerCall, endCall, setMuted, getRecordingAudioTap, beforeMediaCleanupRef } =
-    useCall(accountId);
+  const {
+    call,
+    startCall,
+    answerCall,
+    endCall,
+    setMuted,
+    getRecordingAudioTap,
+    beforeMediaCleanupRef,
+  } = useCall(accountId);
   const callVideo = useCallVideo(accountId, call);
   const selfMid = useStore((s) => s.self.mid);
   const incomingCall = useStore((s) => s.incomingCall);
@@ -1100,12 +1107,8 @@ function ChatAreaBase() {
       )}
       {incomingCall && !call && (
         <IncomingCallBanner
-          name={
-            chats.find((c) => c.id === incomingCall.chatMid)?.name ?? incomingCall.callerMid
-          }
-          glyph={
-            chats.find((c) => c.id === incomingCall.chatMid)?.avatar ?? "?"
-          }
+          name={chats.find((c) => c.id === incomingCall.chatMid)?.name ?? incomingCall.callerMid}
+          glyph={chats.find((c) => c.id === incomingCall.chatMid)?.avatar ?? "?"}
           color={chats.find((c) => c.id === incomingCall.chatMid)?.color ?? "#888"}
           imageUrl={chats.find((c) => c.id === incomingCall.chatMid)?.avatarUrl}
           callType={incomingCall.callType}
