@@ -7,7 +7,7 @@ Docker EngineまたはDocker Desktopと、Docker Composeを使います。
 ## 起動する
 
 ```bash
-git clone --branch v1.2.3 https://github.com/nezumi0627/vyline.git
+git clone --branch v1.2.3 https://github.com/almeki876/vyline.git
 cd vyline
 docker compose pull
 docker compose up -d
@@ -15,7 +15,7 @@ docker compose up -d
 
 `http://localhost:3000` を開き、[ログインと初回設定](../start-here.md#ログインと初回設定)へ進みます。
 Composeの公開ポートは **3000** です。ソース起動時のバックエンドの3001番とは異なります。
-既定の `VYLINE_IMAGE` は `ghcr.io/nezumi0627/vyline:latest` を指します。
+既定の `VYLINE_IMAGE` は `ghcr.io/almeki876/vyline:latest` を指します。
 上のコマンドは1.2.3のCompose定義を使いますが、イメージはpullした時点のlatestです。
 特定のイメージへ固定する場合は、公開されたタグまたはdigestを確認して `VYLINE_IMAGE` を指定してください。
 
