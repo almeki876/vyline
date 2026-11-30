@@ -77,5 +77,7 @@
 - i18n: 移植で追加した静的UI文字列（着信バナー、発信確認、カメラ、録画、
   リアクション詳細、設定の「通話記録」など）の一部はカタログ再生成が未実施。
   次回カタログ更新時に `uiText(...)` 対応分をまとめて取り込む。
-- stdio MCP（backend/src/mcp.ts）と HTTP MCP（backend/src/mcp/tools.ts）で
-  ツール定義が二重化している。将来どちらかに寄せて一本化する。
+- ~~stdio MCP（backend/src/mcp.ts）と HTTP MCP（backend/src/mcp/tools.ts）で
+  ツール定義が二重化している。将来どちらかに寄せて一本化する。~~
+  → 対応済み: tools.ts の `VYLINE_TOOL_DEFINITIONS`（zod スキーマ付き）を正本とし、
+  stdio は登録のみ、HTTP は JSON スキーマを導出して共用する形に一本化した。
