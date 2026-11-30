@@ -713,11 +713,15 @@ function ReactionBadges({
   reactions,
   myMid,
   onReact,
+  onDetails,
+  detailsOpen,
   side,
 }: {
   reactions: NonNullable<Message["reactions"]>;
   myMid?: string;
   onReact: (type: number, mine: boolean) => void;
+  onDetails: () => void;
+  detailsOpen: boolean;
   side: "left" | "right";
 }) {
   const byType = new Map<number, { count: number; mine: boolean }>();
@@ -763,6 +767,16 @@ function ReactionBadges({
           <span>{count}</span>
         </button>
       ))}
+      <button
+        type="button"
+        onClick={onDetails}
+        className="flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.68rem] text-[var(--vy-text-dim)] transition-colors hover:bg-[var(--vy-surface-2)] hover:text-[var(--vy-text)]"
+        aria-label={uiText("リアクションした人を表示")}
+        aria-expanded={detailsOpen}
+      >
+        {uiText("詳細")}
+        <IconChevron size={11} className={cn("transition-transform", detailsOpen && "rotate-90")} />
+      </button>
     </div>
   );
 }
@@ -807,6 +821,7 @@ export const MessageBubble = memo(
     const self = useStore((s) => s.self);
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
     const [editing, setEditing] = useState(false);
+    const [showReactionDetails, setShowReactionDetails] = useState(false);
     const [showOriginal, setShowOriginal] = useState(false);
     const [showReaders, setShowReaders] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
@@ -2011,12 +2026,72 @@ export const MessageBubble = memo(
           {metaLine}
           {readerList}
           {message.reactions && message.reactions.length > 0 && !isRevoked && (
-            <ReactionBadges
-              reactions={message.reactions}
-              myMid={self?.mid ?? ""}
-              onReact={react}
-              side={isMe ? "right" : "left"}
-            />
+            <>
+              <ReactionBadges
+                reactions={message.reactions}
+                myMid={self?.mid ?? ""}
+                onReact={react}
+                onDetails={() => setShowReactionDetails((open) => !open)}
+                detailsOpen={showReactionDetails}
+                side={isMe ? "right" : "left"}
+              />
+              {showReactionDetails && (
+                <div className="vy-fade-in mt-1 space-y-2 rounded-xl border border-[var(--vy-border)] bg-[var(--vy-surface-1)] p-2 text-xs">
+                  {[...new Set(message.reactions.map((r) => r.type))]
+                    .filter((type) => REACTION_ASSET[type])
+                    .map((type) => {
+                      const items = message.reactions!.filter((r) => r.type === type);
+                      return (
+                        <div key={type} className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 font-medium text-[var(--vy-text)]">
+                            <img
+                              src={reactionAssetUrl(type)}
+                              alt=""
+                              loading="lazy"
+                              draggable={false}
+                              onError={hideBrokenMedia}
+                              className="h-4 w-4 object-contain"
+                            />
+                            <span>{REACTION_EMOJI[type] ?? uiText("絵文字")}</span>
+                            <span className="text-[var(--vy-text-dim)]">
+                              {items.length}
+                              {uiText("件")}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {items.map((reaction) => {
+                              const member = membersById.get(reaction.fromMid);
+                              const name =
+                                reaction.fromMid === self?.mid
+                                  ? uiText("自分")
+                                  : member
+                                    ? memberDisplayName(member.name, streamerMode)
+                                    : chat.type === "friend"
+                                      ? memberDisplayName(chat.name, streamerMode)
+                                      : memberDisplayName(reaction.fromMid, streamerMode);
+                              return (
+                                <button
+                                  key={`${type}:${reaction.fromMid}`}
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    openMemberProfile(chat.id, reaction.fromMid);
+                                  }}
+                                  title={`${name}・${new Date(reaction.atMillis).toLocaleString("ja-JP")}`}
+                                  className="flex items-center gap-1 rounded-full bg-[var(--vy-surface-2)] px-2 py-0.5 text-[0.7rem] text-[var(--vy-text-dim)] transition-colors hover:text-[var(--vy-text)] focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none"
+                                >
+                                  <span>{name}</span>
+                                  <span className="opacity-70">{formatTime(reaction.atMillis)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </>
           )}
         </div>
 
