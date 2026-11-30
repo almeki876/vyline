@@ -162,7 +162,7 @@ bun run vyline:delta
 
 ## 関連リソース
 
-- **メインプロジェクト**: [github.com/nezumi0627/Vyline](https://github.com/nezumi0627/Vyline)
+- **メインプロジェクト**: [github.com/almeki876/vyline](https://github.com/almeki876/vyline)
 - **解析ツールキット**: [github.com/nezumi0627/vyline-search](https://github.com/nezumi0627/vyline-search)
 - **Thrift 型定義**: `Vyline/packages/line-types/line_types.ts`
 - **Desktop プロファイル**: `Vyline/packages/protocol/src/desktop/`
