@@ -1,0 +1,52 @@
+name: Dependency Update
+
+# 週次で bun update を実行し、差分があれば PR を作る。
+# PR は CI が全件成功すれば自動マージ（auto-merge）され、
+# main へのマージで container.yml がイメージを再ビルドし、
+# 電話側の深夜自動更新がそのイメージを取り込む。
+on:
+  schedule:
+    # 月曜 04:30 JST
+    - cron: "30 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bun-update:
+    name: bun update
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - name: Update dependencies
+        run: |
+          bun update
+          bun install
+      - name: Create pull request
+        id: cpr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: deps/bun-update
+          delete-branch: true
+          commit-message: "chore(deps): bun update（週次自動更新）"
+          title: "chore(deps): bun update（週次自動更新）"
+          body: |
+            週次ワークフローによる依存関係の自動更新です。
+
+            - `bun update` で package.json の semver 範囲内の最新へ更新し、`bun.lock` を再生成しました
+            - CI が全件成功すれば auto-merge で自動的にマージされます
+            - 脆弱性の検知は Security Scan（OSV / Trivy、毎週月曜）も併せて行っています
+          labels: |
+            dependencies
+      - name: Enable auto-merge
+        if: steps.cpr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge "${{ steps.cpr.outputs.pull-request-number }}" --auto --squash

@@ -1,0 +1,30 @@
+version: 2
+updates:
+  # GitHub Actions のバージョン更新（サプライチェーン対策）
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "Asia/Tokyo"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+
+  # Dockerfile のベースイメージ更新
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "Asia/Tokyo"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+
+  # npm 依存は bun.lock が正のため Dependabot では扱わず、
+  # dependency-update.yml（bun update の週次 PR）で更新する。

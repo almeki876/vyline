@@ -87,7 +87,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-15-intel
             arch: arm64
           - runner: macos-15-intel
             arch: x64
@@ -101,7 +101,10 @@ jobs:
           bun-version: "1.4.0"
       - run: bun install --frozen-lockfile
       - run: bun run package:mac
+        env:
+          VYLINE_MACOS_ARCH: ${{ matrix.arch }}
       - name: Smoke test the packaged macOS app
+        if: matrix.arch == 'x64'
         env:
           VYLINE_SMOKE_HOME: ${{ runner.temp }}/vyline-smoke
         run: |
@@ -184,6 +187,24 @@ jobs:
           launcher_pid=""
           backend_pid=""
 
+      - name: Verify the cross-built macOS arm64 package
+        if: matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          package="dist/macos/Vyline-macos-arm64-${version}"
+          archive="${package}.zip"
+          unpacked="$RUNNER_TEMP/vyline-macos-unpacked"
+          mkdir -p "$unpacked"
+          ditto -x -k "$archive" "$unpacked"
+          app="$unpacked/Vyline-macos-arm64-${version}/Vyline.app"
+          codesign --verify --strict --deep "$app"
+          executable="$app/Contents/MacOS/Vyline"
+          test -x "$executable"
+          lipo -archs "$executable" | grep -qw arm64
+          backend="$app/Contents/Resources/VylineBackend"
+          test -x "$backend"
+          lipo -archs "$backend" | grep -qw arm64
   docker-build:
     name: Docker build + runtime smoke (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
