@@ -16,6 +16,7 @@ import { useCall } from "@/hooks/useCall";
 import { canDirectCall } from "@/utils/callAllowlist";
 import { CallOverlay } from "@/components/call-overlay";
 import { MediaLightbox } from "@/components/media-lightbox";
+import { useCallVideo } from "@/hooks/useCallVideo";
 import { OfficialBadge } from "@/components/official-badge";
 import { IconClose, IconChat, IconPhone, IconVideo, IconUsers } from "@/components/icons";
 
@@ -36,6 +37,7 @@ export function MemberProfilePopover({ chat }: { chat: Chat }) {
   const accountId = useStore((s) => s.accountId);
   const selfMid = useStore((s) => s.self.mid);
   const { call, startCall, endCall, setMuted } = useCall(accountId);
+  const callVideo = useCallVideo(accountId, call);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const blockedMids = useStore((s) => s.blockedMids);
@@ -261,13 +263,33 @@ export function MemberProfilePopover({ chat }: { chat: Chat }) {
               icon={<IconPhone size={18} />}
               label={uiText("音声通話")}
               disabled={!canCall || Boolean(call)}
-              onClick={() => void startCall(member.id, "voice")}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    uiText("「{{name}}」に{{kind}}で発信しますか？", {
+                      name,
+                      kind: uiText("音声通話"),
+                    }),
+                  )
+                )
+                  void startCall(member.id, "voice");
+              }}
             />
             <MiniAction
               icon={<IconVideo size={18} />}
               label={uiText("ビデオ通話")}
               disabled={!canCall || Boolean(call)}
-              onClick={() => void startCall(member.id, "video")}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    uiText("「{{name}}」に{{kind}}で発信しますか？", {
+                      name,
+                      kind: uiText("ビデオ通話"),
+                    }),
+                  )
+                )
+                  void startCall(member.id, "video");
+              }}
             />
           </div>
 
@@ -350,6 +372,15 @@ export function MemberProfilePopover({ chat }: { chat: Chat }) {
           error={call.error}
           onClose={() => void endCall()}
           onMutedChange={setMuted}
+          video={{
+            localRef: callVideo.localRef,
+            remoteRef: callVideo.remoteRef,
+            hasImage: callVideo.hasImage,
+            localEnabled: callVideo.localEnabled,
+            error: callVideo.error,
+            onToggleCamera: callVideo.toggleCamera,
+            onSwitchCamera: callVideo.switchCamera,
+          }}
         />
       )}
     </>

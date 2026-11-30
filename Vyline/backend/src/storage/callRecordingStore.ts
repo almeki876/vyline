@@ -15,8 +15,16 @@ const MIME = new Set([
   "video/webm;codecs=vp8,opus",
   "video/webm",
   "audio/mp4",
+  "audio/mp4;codecs=mp4a.40.2",
+  "audio/mpeg",
   "video/mp4",
 ]);
+export function recordingExtension(recording: { kind: "audio" | "video"; mimeType: string }) {
+  if (recording.kind === "video") return recording.mimeType === "video/mp4" ? "mp4" : "webm";
+  if (recording.mimeType === "audio/mpeg") return "mp3";
+  if (recording.mimeType === "audio/mp4;codecs=mp4a.40.2") return "m4a";
+  return recording.mimeType.includes("mp4") ? "mp4" : "webm";
+}
 type Start = {
   sessionId: string;
   chatMid: string;
@@ -165,7 +173,7 @@ export class CallRecordingStore {
       // Persist the new owner-directory entry before any file can be acknowledged.
       await syncDirectory(base);
       const id = randomUUID();
-      const path = join(directory, `${id}.${input.mimeType.includes("mp4") ? "mp4" : "webm"}`);
+      const path = join(directory, `${id}.${recordingExtension(input)}`);
       try {
         const file = await open(path, "wx", 0o600);
         try {

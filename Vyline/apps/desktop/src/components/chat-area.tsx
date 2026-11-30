@@ -14,6 +14,8 @@ import { useTranslation } from "react-i18next";
 import { useStore, displayName, shouldMaskStreamerAvatars, type Message } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useCall } from "@/hooks/useCall";
+import { useCallRecording } from "@/hooks/useCallRecording";
+import { useCallVideo } from "@/hooks/useCallVideo";
 import { api } from "@/api/client";
 import { useVirtualList, type VirtualRow } from "@/hooks/useVirtualList";
 import { createChatMessageSelector } from "@/lib/chatMessageSelector";
@@ -26,8 +28,9 @@ import {
 } from "@/lib/readReceiptSelection";
 import { createChatDayLabels } from "@/lib/chatDayLabels";
 import { advanceUnreadBacklogPages } from "@/lib/unreadBacklogPages";
-import { canDirectCall, directCallHint } from "@/utils/callAllowlist";
+import { canStartCall, directCallHint } from "@/utils/callAllowlist";
 import { MessageBubble } from "@/components/message-bubble";
+import { IncomingCallBanner } from "@/components/incoming-call-banner";
 import { MessageInput } from "@/components/message-input";
 import { ProfileDrawer } from "@/components/profile-drawer";
 import { MemberProfilePopover } from "@/components/member-profile";
@@ -141,7 +144,19 @@ function ChatAreaBase() {
   const announcements = useStore((s) => s.announcements);
   const removeAnnouncement = useStore((s) => s.removeAnnouncement);
 
-  const { call, startCall, endCall, setMuted } = useCall(accountId);
+  const {
+    call,
+    startCall,
+    answerCall,
+    endCall,
+    setMuted,
+    getRecordingAudioTap,
+    beforeMediaCleanupRef,
+  } = useCall(accountId);
+  const callVideo = useCallVideo(accountId, call);
+  const selfMid = useStore((s) => s.self.mid);
+  const incomingCall = useStore((s) => s.incomingCall);
+  const dismissIncomingCall = useStore((s) => s.dismissIncomingCall);
   const [callHint, setCallHint] = useState<string | null>(null);
   const [search, setSearch] = useState<{ open: boolean; q: string; index: number }>({
     open: false,
@@ -163,7 +178,21 @@ function ChatAreaBase() {
     [chat?.members],
   );
 
-  const canCall = !!chat && !chat.isSelf && canDirectCall(chat.id);
+  const canCallOrGroup = !!chat && !chat.isSelf && canStartCall(chat.id, "voice");
+
+  const callTitle = chat ? displayName(chat, streamerMode) : "";
+  const recording = useCallRecording({
+    accountId,
+    call,
+    selfMid,
+    title: callTitle,
+    getAudio: getRecordingAudioTap,
+    beforeMediaCleanupRef,
+    getTiles: () => [
+      { name: "自分", image: callVideo.localRef.current },
+      { name: callTitle, image: callVideo.remoteRef.current },
+    ],
+  });
 
   // グループ通話状態（通話中バッジ）— 15s ポーリング
   useEffect(() => {
@@ -202,14 +231,24 @@ function ChatAreaBase() {
   const handleStartCall = useCallback(
     async (kind: "voice" | "video") => {
       if (!chat || !accountId) return;
-      if (!canCall) {
+      if (!canCallOrGroup) {
         setCallHint(uiText(directCallHint()));
         return;
       }
+      // 発信前の確認（フォーク版で好評だった誤発信防止フロー）
+      const confirmed = window.confirm(
+        uiText("「{{name}}」に{{kind}}で発信しますか？", {
+          name: displayName(chat, streamerMode),
+          kind: kind === "video" ? uiText("ビデオ通話") : uiText("音声通話"),
+        }),
+      );
+      if (!confirmed) return;
       setCallHint(null);
-      await startCall(chat.id, kind);
+      // グループで既に通話が始まっている場合は「参加」として接続する
+      const joinOnly = chat.id.startsWith("c") && groupCallOnline;
+      await startCall(chat.id, kind, joinOnly);
     },
-    [accountId, canCall, chat, startCall],
+    [accountId, canCallOrGroup, chat, groupCallOnline, startCall, streamerMode],
   );
 
   const handleEndCall = useCallback(async () => {
@@ -787,13 +826,13 @@ function ChatAreaBase() {
             </span>
           </button>
           <HeaderButton
-            label={canCall ? uiText("音声通話") : uiText(directCallHint())}
+            label={canCallOrGroup ? uiText("音声通話") : uiText(directCallHint())}
             onClick={() => void handleStartCall("voice")}
           >
             <IconPhone size={19} />
           </HeaderButton>
           <HeaderButton
-            label={canCall ? uiText("ビデオ通話") : uiText(directCallHint())}
+            label={canCallOrGroup ? uiText("ビデオ通話") : uiText(directCallHint())}
             onClick={() => void handleStartCall("video")}
           >
             <IconVideo size={19} />
@@ -1066,6 +1105,23 @@ function ChatAreaBase() {
           onClose={() => setAgentPrompt(null)}
         />
       )}
+      {incomingCall && !call && (
+        <IncomingCallBanner
+          name={chats.find((c) => c.id === incomingCall.chatMid)?.name ?? incomingCall.callerMid}
+          glyph={chats.find((c) => c.id === incomingCall.chatMid)?.avatar ?? "?"}
+          color={chats.find((c) => c.id === incomingCall.chatMid)?.color ?? "#888"}
+          imageUrl={chats.find((c) => c.id === incomingCall.chatMid)?.avatarUrl}
+          callType={incomingCall.callType}
+          onAnswer={() =>
+            void answerCall(
+              incomingCall.callMid,
+              incomingCall.callerMid,
+              incomingCall.callType === "video" ? "video" : "voice",
+            )
+          }
+          onDismiss={dismissIncomingCall}
+        />
+      )}
       {call && (
         <Suspense fallback={null}>
           <CallOverlay
@@ -1078,6 +1134,16 @@ function ChatAreaBase() {
             error={call.error}
             onClose={() => void handleEndCall()}
             onMutedChange={setMuted}
+            recording={recording}
+            video={{
+              localRef: callVideo.localRef,
+              remoteRef: callVideo.remoteRef,
+              hasImage: callVideo.hasImage,
+              localEnabled: callVideo.localEnabled,
+              error: callVideo.error,
+              onToggleCamera: callVideo.toggleCamera,
+              onSwitchCamera: callVideo.switchCamera,
+            }}
           />
         </Suspense>
       )}

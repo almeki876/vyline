@@ -1619,8 +1619,15 @@ export const api = {
         kind: "direct",
       }),
 
-    callStart: (accountId: string, to: string, callType: CallType = "AUDIO") =>
-      request<CallStartResponse>("POST", `/line/${accountId}/call/start`, { to, callType }),
+    callStart: (accountId: string, to: string, callType: CallType = "AUDIO", joinOnly = false) =>
+      request<CallStartResponse>("POST", `/line/${accountId}/call/start`, {
+        to,
+        callType,
+        joinOnly,
+      }),
+
+    callAnswer: (accountId: string, callMid: string) =>
+      request<CallStartResponse>("POST", `/line/${accountId}/call/answer`, { callMid }),
 
     callEnd: (accountId: string, sessionId: string) =>
       request<{ ok: boolean; error?: string }>("POST", `/line/${accountId}/call/end`, {

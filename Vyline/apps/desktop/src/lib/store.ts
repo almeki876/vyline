@@ -674,6 +674,15 @@ type State = {
   blockedMids: string[];
   /** 誤操作防止のため操作を禁止するチャット MID 一覧 */
   lockedChatMids: string[];
+  /** 着信中の 1:1 通話（Talk Operation 由来）。応答は useCall の answerCall が担う。 */
+  incomingCall: {
+    callMid: string;
+    chatMid: string;
+    callerMid: string;
+    callType: "audio" | "video";
+    receivedAt: number;
+  } | null;
+  dismissIncomingCall: () => void;
 
   /** chatId → 既読ウォーターマーク（DB永続化） */
   readWatermarks: Record<
@@ -898,6 +907,7 @@ export const useStore = create<State>()(
       readDisabledMids: {},
       blockedMids: [],
       lockedChatMids: [],
+      incomingCall: null,
       notice: null,
       announcements: {},
       readWatermarks: {},
@@ -905,6 +915,8 @@ export const useStore = create<State>()(
       setScreen: (s) => {
         set({ screen: s });
       },
+
+      dismissIncomingCall: () => set({ incomingCall: null }),
 
       setAccountId: (id) => {
         const currentAccountId = get().accountId;
@@ -960,6 +972,7 @@ export const useStore = create<State>()(
             readDisabledMids: {},
             blockedMids: [],
             lockedChatMids: [],
+            incomingCall: null,
           });
         } else {
           set({ accountId: id });
@@ -1012,6 +1025,7 @@ export const useStore = create<State>()(
             readDisabledMids: {},
             blockedMids: [],
             lockedChatMids: [],
+            incomingCall: null,
             readWatermarks: {},
           };
         }),
@@ -3634,6 +3648,12 @@ export const useStore = create<State>()(
 
         let task!: Promise<void>;
         task = (async () => {
+          // CANCEL を取りこぼしても「着信中」が残り続けないよう、一定時間で自動消去。
+          // Android 実機の呼び出しタイムアウト相当（~90s）。
+          const staleIncoming = get().incomingCall;
+          if (staleIncoming && Date.now() - staleIncoming.receivedAt > 90_000) {
+            set({ incomingCall: null });
+          }
           const cursor = eventPollCursor.get(accountId) ?? 0;
           try {
             const res = await api.line.fetchOperations(accountId, cursor);
@@ -3676,6 +3696,26 @@ export const useStore = create<State>()(
                     void get()
                       .refreshChatsSilently()
                       .catch(() => undefined);
+                  } else if (ev.kind === "call:incoming") {
+                    const selfMid = get().self?.mid;
+                    if (selfMid && (ev.callerMid === selfMid || ev.callMid === selfMid)) {
+                      // 自分自身の発信は着信として扱わない
+                      continue;
+                    }
+                    if (!ev.callMid) continue;
+                    const receivedAt = ev.receivedAt ?? Date.now();
+                    if (Date.now() - receivedAt > 90_000) continue;
+                    set({
+                      incomingCall: {
+                        callMid: ev.callMid,
+                        chatMid: ev.chatMid,
+                        callerMid: ev.callerMid,
+                        callType: ev.callType,
+                        receivedAt,
+                      },
+                    });
+                  } else if (ev.kind === "call:cancel" || ev.kind === "call:end") {
+                    set({ incomingCall: null });
                   } else if (ev.kind === "reaction") {
                     // リアクション更新: delta 経由で reactions 付きメッセージを回収
                     const active = get().activeChatId;

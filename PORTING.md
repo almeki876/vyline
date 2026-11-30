@@ -1,0 +1,81 @@
+# PORTING.md — tqmane/vyline からの移植記録と保守方針
+
+このリポジトリ（almeki876/vyline）は **nezumi0627/vyline をベース**に、フォーク
+**tqmane/vyline** の改良を取り込んだ統合ビルドです。今後の保守は nezumi 上流を
+中心に行い、tqmane 由来の変更は本書で追跡できる状態を保ちます。
+
+- 移植コミットはすべて `port(tqmane): ...` の接頭辞を持ち、可能な限り元の
+  コミットハッシュを併記しています。
+- プロトコル（`Vyline/packages/protocol` の submodule）だけは
+  almeki876/vyline-api を向いています（下記「プロトコル側の移植」参照）。
+  それ以外の submodule（plugin / themes / tools / search）は nezumi0627 のままです。
+
+## 移植済み（アプリ側: almeki876/vyline, branch `merge/tqmane-ports`）
+
+| コミット | 内容 | 元ネタ |
+|---|---|---|
+| fcae1e0 | 着信通話の応答経路を一貫移植（backend の incoming セッション生成・`POST /call/answer`・lineService.answerDirectCall、VERIFY タイムアウト時の再試行×3） | tqmane の着信応答実装一式 |
+| 1913590 | 着信UI（TalkPollEvent の call 変種、store の incomingCall + 90秒stale掃除、callAnswer クライアント、useCall.answerCall、IncomingCallBanner） | 同上 |
+| 294bb76 | グループ通話（allowlist、グループセッション取得/参加、joinOnly、参加者スナップショット） | cd29aef, b9bb131, e3640f1 |
+| a53ff72 | 発信前確認ダイアログとマイク権限リクエストの表面化（権限拒否時のエラー表示を含む） | tqmane の通話UX |
+| a79c132 | ビデオ通話一式（useCallVideo: VP8/WebCodecs・キーフレーム/ストール復帰、CallOverlay のビデオUI、backend のフレーム中継とキーフレームゲート） | 0a35adc, ecd1739, 0e18deb |
+| a97e862 | 通話録画UI（useCallRecording、録画コントロール/ライブラリ/設定画面、設定セクション追加）とストア改良（recordingExtension、AAC/MP3 形式対応、保存先の書込可否チェック） | 618e7f7, 1e78779, 7a8fbd0 ほか |
+| 5a94202 | E2EE送信の構造化エラー復旧（数値コード→名前変換、平文フォールバックの制限）と自鍵キャッシュ再同期（復号失敗時・鍵ローテーション時の invalidateSelfKeyCache、DM鍵クリアの60秒クールダウン） | eae2013, a8db89b |
+| bcaec36 | リアクション参加者の表示（バッジの「詳細」から誰が・いつ押したかを表示） | 57bd677 |
+| c7e7e0c | HTTP /mcp エンドポイント（Cloudflare Access JWT / APIトークン / ループバック認証、nezumi 既存の読み取り専用6ツールを公開） | 8b014b6, 406cd00 |
+| d4f3fa7 | Android Docker 完全構築ガイド（docs/、イメージ参照は ghcr.io/almeki876/vyline に置換） | tqmane ドキュメント |
+
+## 移植済み（プロトコル側: almeki876/vyline-api, branch `merge/tqmane-ports`）
+
+| コミット | 内容 | 元ハッシュ |
+|---|---|---|
+| b9d8c62 | ビデオビットレート（SVC VP8） | 599fd9c |
+| a0bf3fb | 暗号化メディア送信用の現行グループ鍵選択 | a28ef8f |
+| 78e1783 | Evs3Assembler のシーケンス番号 | 600fccd |
+| ff2493c | ミュート配送とレガシーメッセージングヘッダ | 8a9a2c5 |
+| ae0beae | E2EEキーチェーン復号・送信者鍵登録 | bef22f9 |
+
+## 移植しなかったもの（理由付き）
+
+- **2026年9月の通話接続修正シリーズ（プロトコル）** — nezumi が 2026-09-12 に
+  PR #15/#16 で取り込み済みで、その後さらに改良されている（例: 動画MACは
+  公式仕様の mediaMac が tqmane の videoMediaHmac を置換）。二重移植はしない。
+- **音声品質系（258fc68 / 52b181b / 3fc3b50）** — nezumi の EAS2 フレーミング、
+  useCall のシームレス再生スケジューリング、メディアループ管理で上位互換。
+- **グループ通話のプロトコルファイル** — nezumi と行単位で同一だったため不要。
+- **未読保持（afef7a5）** — nezumi には localReadMarks の仕組みが無く未読モデルが
+  異なる。既読無効（readDisabledMids）の条件分岐は nezumi 側に既にある。
+- **モバイルコンポーザー等（7d7e6b3）** — tqmane の `src/ui/` CSS 構成前提で、
+  nezumi のコンポーザー DOM 構造とは合わないため見送り。
+- **デモモード** — nezumi の store / demoData / PrDemoPage に既に存在。
+- **録画の容量予約・バックアップロック連携** — tqmane 側の
+  mediaCapacityReservation / backupService のクォータ基盤が nezumi に無いため
+  見送り（録画自体の上限チェックは nezumi 側の実装で担保）。
+- **a8db89b の .bin ダウンロード修正・動画プレビュー/尺表示・mediaSendStaging** —
+  送信ステージングは tqmane のファイル送信経路前提で nezumi の base64 送信経路に
+  合わない。プレビュー系は受信側の別課題として未移植。
+- **MCP の書き込みツール** — nezumi の MCP は読み取り専用が設計方針。HTTP 化に
+  あたっても読み取り専用6ツールのままにした。
+- **ActionDialog のネイティブコントローラ対応** — tqmane 専用の
+  native-controller-surface（740行規模）が前提。ブラウザ表示では tqmane の
+  非コントローラ経路と同一動作になるよう、showModal のみに簡略化した。
+
+## 上流追従の手順
+
+1. nezumi0627/vyline の main を取り込む（通常のマージ）。
+2. 競合したら、まず nezumi 側の実装を正とする。本書の「移植済み」表と
+   `port(tqmane):` コミットを参照し、移植分が上流に吸収されていないか確認する。
+   - 上流に同等機能が入ったら移植分は捨てる（上流優先）。
+   - 残す必要がある移植分だけを再適用する。
+3. プロトコル submodule は almeki876/vyline-api の `merge/tqmane-ports` 系統を
+   維持する。上流（nezumi0627/vyline-api）を取り込む際も上記5コミットを
+   チェックし、吸収済みなら落とす。
+4. マージ後は `bun run typecheck`（Vyline/ ルート）と関連テストを通してから PR。
+
+## 既知の TODO
+
+- i18n: 移植で追加した静的UI文字列（着信バナー、発信確認、カメラ、録画、
+  リアクション詳細、設定の「通話記録」など）の一部はカタログ再生成が未実施。
+  次回カタログ更新時に `uiText(...)` 対応分をまとめて取り込む。
+- stdio MCP（backend/src/mcp.ts）と HTTP MCP（backend/src/mcp/tools.ts）で
+  ツール定義が二重化している。将来どちらかに寄せて一本化する。

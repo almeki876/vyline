@@ -18,6 +18,7 @@ import { agentIRouter } from "./api/agentI.js";
 import { debugRouter } from "./api/debug.js";
 import { cdnRouter } from "./api/cdn.js";
 import { publicRouter } from "./api/public.js";
+import { mcpRouter } from "./mcp/router.js";
 import { lineOpenApiSpec } from "./api/openapi.line.js";
 import { getClient, restoreAllSessions } from "./line/clientManager.js";
 import { initVylineProfile } from "./vyline/profileBridge.js";
@@ -111,13 +112,16 @@ function scopedAccount(path: string): AccountScope | null {
   }
 }
 
-app.use(
-  "*",
-  cors({
-    origin: allowedCorsOrigin,
-    credentials: true,
-  }),
-);
+const globalCors = cors({
+  origin: allowedCorsOrigin,
+  credentials: true,
+});
+
+app.use("*", async (c, next) => {
+  // /mcp は独自の CORS（Cloudflare Access / MCP クライアント向け）を router 側で扱う
+  if (c.req.path === "/mcp" || c.req.path.startsWith("/mcp/")) return next();
+  return globalCors(c, next);
+});
 
 // JSONメディアは互換上Base64を受け取るため、解析前にも総量を制限する。
 // Androidバックアップ等の大きなraw uploadはこの制限対象にしない。
@@ -264,6 +268,9 @@ app.route("/api/settings/accounts", accountSettingsRouter);
 app.route("/api/handoff", handoffRouter);
 app.route("/api/diagnostics", diagnosticsRouter);
 app.route("/api/updater", updaterRouter);
+
+// 標準 MCP（HTTP /mcp、Cloudflare Access JWT / Bearer トークン / ローカル loopback 認証）
+app.route("/mcp", mcpRouter);
 
 // 公開 REST API（Bearer トークン認証）
 app.route("/v1", publicRouter);

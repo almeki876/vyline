@@ -3,6 +3,7 @@ import type { CallSessionSnapshot } from "../call/callManager.js";
 import {
   getCallRecordingStore,
   RecordingError,
+  recordingExtension,
   RECORDING_IDLE_MS,
   RECORDING_MAX_BYTES,
 } from "../storage/callRecordingStore.js";
@@ -107,14 +108,7 @@ async function retryCallRecordingTransfer(owner: string, id: string) {
   try {
     return await getCallRecordingStore().transfer(owner, id, async (path, row) => {
       const connection = await getRecordingSettings().connection(owner, row.targetId!);
-      await uploadWebDavRecording(
-        connection,
-        owner,
-        id,
-        row.mimeType.includes("mp4") ? "mp4" : "webm",
-        path,
-        row.bytes,
-      );
+      await uploadWebDavRecording(connection, owner, id, recordingExtension(row), path, row.bytes);
     });
   } finally {
     transferring = false;
@@ -137,7 +131,7 @@ export async function removeCallRecording(owner: string, id: string) {
       await getRecordingSettings().connection(owner, row.targetId!),
       owner,
       id,
-      row.mimeType.includes("mp4") ? "mp4" : "webm",
+      recordingExtension(row),
     );
   });
 }

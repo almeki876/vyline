@@ -2,9 +2,9 @@ import type { VylineClient } from "@vyline/protocol";
 
 type CallRoute = Awaited<ReturnType<VylineClient["call"]["acquireRoute"]>>;
 
-type IncomingCallKind = "audio" | "video";
+export type IncomingCallKind = "audio" | "video";
 
-interface IncomingCallInfo {
+export interface IncomingCallInfo {
   callMid: string;
   chatMid: string;
   callerMid: string;
@@ -177,6 +177,10 @@ export function finishIncomingCall(
   pending.delete(key);
   if (pending.size === 0) pendingByAccount.delete(accountId);
   return call;
+}
+
+export function findIncomingCall(accountId: string, callMid: string): IncomingCallInfo | null {
+  return pendingByAccount.get(accountId)?.get(callMid) ?? null;
 }
 
 export function clearIncomingCalls(accountId: string): void {

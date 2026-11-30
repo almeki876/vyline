@@ -4,7 +4,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
+import { useStore } from "@/lib/store";
 import type { ActiveCall, CallUiState } from "@/utils/callAllowlist";
+import { readCallParticipants } from "@/utils/callAllowlist";
 
 const WS_BASE =
   typeof location !== "undefined"
@@ -43,10 +45,25 @@ export function useCall(accountId: string | null) {
   const micProcessorRef = useRef<ScriptProcessorNode | null>(null);
   const playbackTimeRef = useRef(0);
   const mutedRef = useRef(false);
+  const playbackBusRef = useRef<GainNode | null>(null);
+  const recordingMixRef = useRef<GainNode | null>(null);
+  const beforeMediaCleanupRef = useRef<(() => void) | null>(null);
 
   const micStartedRef = useRef(false);
 
+  const getPlaybackBus = useCallback((ctx: AudioContext): GainNode => {
+    if (!playbackBusRef.current || playbackBusRef.current.context !== ctx) {
+      const bus = ctx.createGain();
+      bus.connect(ctx.destination);
+      playbackBusRef.current = bus;
+    }
+    return playbackBusRef.current;
+  }, []);
+
   const cleanupMedia = useCallback(() => {
+    beforeMediaCleanupRef.current?.();
+    playbackBusRef.current = null;
+    recordingMixRef.current = null;
     micStartedRef.current = false;
     micProcessorRef.current?.disconnect();
     micProcessorRef.current = null;
@@ -73,7 +90,10 @@ export function useCall(accountId: string | null) {
   }, [accountId, call?.sessionId, cleanupMedia]);
 
   const startMicPipeline = useCallback((ws: WebSocket) => {
-    if (!navigator.mediaDevices?.getUserMedia) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCall((prev) => (prev ? { ...prev, error: "マイクを使用できません" } : prev));
+      return;
+    }
     void (async () => {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -97,28 +117,40 @@ export function useCall(accountId: string | null) {
       };
       source.connect(processor);
       processor.connect(ctx.destination);
-    })().catch(() => {
-      /* mic optional */
+    })().catch((error) => {
+      // マイク権限の拒否を無言で飲み込まず、通話画面に理由を表示する
+      const denied = error instanceof DOMException && error.name === "NotAllowedError";
+      setCall((prev) =>
+        prev
+          ? {
+              ...prev,
+              error: denied ? "マイクの使用が許可されていません" : "マイクを開始できませんでした",
+            }
+          : prev,
+      );
     });
   }, []);
 
-  const playRemotePcm = useCallback((buf: ArrayBuffer) => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    const samples = new Int16Array(buf);
-    const floats = new Float32Array(samples.length);
-    for (let i = 0; i < samples.length; i++) {
-      floats[i] = (samples[i] ?? 0) / 0x8000;
-    }
-    const audioBuf = ctx.createBuffer(1, floats.length, 48000);
-    audioBuf.copyToChannel(floats, 0);
-    const src = ctx.createBufferSource();
-    src.buffer = audioBuf;
-    src.connect(ctx.destination);
-    const t = Math.max(ctx.currentTime, playbackTimeRef.current);
-    src.start(t);
-    playbackTimeRef.current = t + audioBuf.duration;
-  }, []);
+  const playRemotePcm = useCallback(
+    (buf: ArrayBuffer) => {
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      const samples = new Int16Array(buf);
+      const floats = new Float32Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        floats[i] = (samples[i] ?? 0) / 0x8000;
+      }
+      const audioBuf = ctx.createBuffer(1, floats.length, 48000);
+      audioBuf.copyToChannel(floats, 0);
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(getPlaybackBus(ctx));
+      const t = Math.max(ctx.currentTime, playbackTimeRef.current);
+      src.start(t);
+      playbackTimeRef.current = t + audioBuf.duration;
+    },
+    [getPlaybackBus],
+  );
 
   const connectWs = useCallback(
     (sessionId: string, accId: string) => {
@@ -134,6 +166,7 @@ export function useCall(accountId: string | null) {
               state?: string;
               error?: string;
               transport?: string;
+              participants?: unknown;
             };
             if (j.type === "state" && j.state) {
               const nextState = mapState(j.state);
@@ -141,12 +174,14 @@ export function useCall(accountId: string | null) {
                 j.transport === "planet" || j.transport === "andromeda" || j.transport === "unknown"
                   ? j.transport
                   : undefined;
+              const participants = readCallParticipants(j.participants);
               setCall((prev) =>
                 prev
                   ? {
                       ...prev,
                       state: nextState,
                       ...(transport ? { transport } : {}),
+                      ...(participants ? { participants } : {}),
                       ...(j.error ? { error: friendlyCallError(j.error) } : {}),
                     }
                   : prev,
@@ -167,13 +202,18 @@ export function useCall(accountId: string | null) {
       };
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: "ping" }));
+        // マイク権限の要求を通話開始直後に行い、許可ダイアログを早めに出す
+        if (!micStartedRef.current) {
+          micStartedRef.current = true;
+          startMicPipeline(ws);
+        }
       };
     },
     [playRemotePcm, startMicPipeline],
   );
 
   const startCall = useCallback(
-    async (to: string, kind: "voice" | "video") => {
+    async (to: string, kind: "voice" | "video", joinOnly = false) => {
       if (!accountId) return { ok: false as const, error: "not logged in" };
       setCall({
         sessionId: "",
@@ -182,7 +222,7 @@ export function useCall(accountId: string | null) {
         state: "starting",
       });
       const callType = kind === "video" ? "VIDEO" : "AUDIO";
-      const res = await api.line.callStart(accountId, to, callType);
+      const res = await api.line.callStart(accountId, to, callType, joinOnly);
       if (!res.ok || !("session" in res) || !res.session) {
         const errMsg = !res.ok && "error" in res ? res.error : "call start failed";
         setCall({
@@ -200,6 +240,41 @@ export function useCall(accountId: string | null) {
         kind,
         state: mapState(res.session.state),
         transport: res.session.transport,
+        participants: readCallParticipants(res.session.participants),
+        error: res.session.error ? friendlyCallError(res.session.error) : undefined,
+      };
+      setCall(active);
+      audioCtxRef.current = new AudioContext({ sampleRate: 48000 });
+      connectWs(res.session.sessionId, accountId);
+      return { ok: true as const, session: res.session };
+    },
+    [accountId, connectWs],
+  );
+
+  const answerCall = useCallback(
+    async (callMid: string, callerMid: string, kind: "voice" | "video") => {
+      if (!accountId) return { ok: false as const, error: "not logged in" };
+      useStore.getState().dismissIncomingCall();
+      setCall({
+        sessionId: "",
+        to: callerMid,
+        kind,
+        state: "starting",
+      });
+      const res = await api.line
+        .callAnswer(accountId, callMid)
+        .catch(() => ({ ok: false as const, error: "応答に失敗しました" }));
+      if (!res.ok || !("session" in res) || !res.session) {
+        const errMsg = !res.ok && "error" in res ? res.error : "call answer failed";
+        setCall(null);
+        return { ok: false as const, error: errMsg };
+      }
+      const active: ActiveCall = {
+        sessionId: res.session.sessionId,
+        to: callerMid,
+        kind,
+        state: mapState(res.session.state),
+        transport: res.session.transport,
         error: res.session.error ? friendlyCallError(res.session.error) : undefined,
       };
       setCall(active);
@@ -214,7 +289,59 @@ export function useCall(accountId: string | null) {
     mutedRef.current = muted;
   }, []);
 
+  const getRecordingAudioTap = useCallback(() => {
+    if (recordingMixRef.current) throw new Error("既に音声を記録中です");
+    const ctx = (audioCtxRef.current ??= new AudioContext({ sampleRate: 48000 }));
+    const mix = ctx.createGain();
+    mix.gain.value = 0.5; // Headroom for microphone + the remote playback mix.
+    const destination = ctx.createMediaStreamDestination();
+    destination.channelCount = 1;
+    destination.channelCountMode = "explicit";
+    mix.connect(destination);
+    recordingMixRef.current = mix;
+    const bus = getPlaybackBus(ctx);
+    bus.connect(mix);
+    const micSource = micStreamRef.current
+      ? ctx.createMediaStreamSource(micStreamRef.current)
+      : null;
+    micSource?.connect(mix);
+    return {
+      stream: destination.stream,
+      release() {
+        // A finalized old recording must never disconnect a new call's graph.
+        if (recordingMixRef.current === mix) {
+          recordingMixRef.current = null;
+          try {
+            micSource?.disconnect(mix);
+          } catch {
+            /* Already disconnected on hangup. */
+          }
+          try {
+            bus.disconnect(mix);
+          } catch {
+            /* Already disconnected on hangup. */
+          }
+        }
+        try {
+          mix.disconnect();
+        } catch {
+          /* Already disconnected on hangup. */
+        }
+        destination.stream.getTracks().forEach((track) => track.stop());
+      },
+    };
+  }, [getPlaybackBus]);
+
   useEffect(() => () => cleanupMedia(), [cleanupMedia]);
 
-  return { call, startCall, endCall, setMuted, isInCall: call?.state === "in-call" };
+  return {
+    call,
+    startCall,
+    answerCall,
+    endCall,
+    setMuted,
+    getRecordingAudioTap,
+    beforeMediaCleanupRef,
+    isInCall: call?.state === "in-call",
+  };
 }

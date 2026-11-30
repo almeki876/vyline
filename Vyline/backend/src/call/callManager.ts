@@ -4,10 +4,20 @@
 
 import type { ServerWebSocket } from "bun";
 import type { CallSession, CallSessionState } from "@vyline/protocol/stack/call";
-import type { PcmFrame } from "@vyline/protocol/stack/call";
+import type { EncodedVideoFrame, PcmFrame } from "@vyline/protocol/stack/call";
 import { bufferSource, type AudioSource } from "@vyline/protocol/stack/call";
-import { decodeCallVideoFrame, type CallVideoState } from "@vyline/types";
-import { createDirectCallSession } from "./sessionFactory.js";
+import {
+  decodeCallVideoFrame,
+  encodeCallVideoFrame,
+  type CallParticipant,
+  type CallVideoState,
+} from "@vyline/types";
+import {
+  createDirectCallSession,
+  createGroupCallSession,
+  createIncomingDirectCallSession,
+} from "./sessionFactory.js";
+import { clearIncomingCalls } from "./incomingCallRegistry.js";
 import type { VylineClient } from "@vyline/protocol";
 import { randomUUID } from "node:crypto";
 import { childLogger } from "../logger.js";
@@ -29,6 +39,7 @@ export interface CallSessionSnapshot {
   transport: "planet" | "andromeda" | "unknown";
   startedAt: number;
   video: CallVideoState;
+  participants?: CallParticipant[];
   error?: string;
 }
 
@@ -52,6 +63,12 @@ interface ManagedCall {
   startTask?: Promise<void>;
   micFrames: number;
   remoteFrames: number;
+  /** ブラウザ映像 → Planet 送信用キュー（キーフレーム待ち管理を含む） */
+  videoQueue: EncodedVideoFrame[];
+  videoNeedsKey: boolean;
+  videoSendTask?: Promise<void> | undefined;
+  /** 受信映像の backpressure で脱落したクライアント（次キーフレームまで送らない） */
+  videoClientNeedsKey: Set<string>;
 }
 
 export interface CallWsData {
@@ -106,6 +123,7 @@ function broadcastState(call: ManagedCall) {
     sessionId: call.sessionId,
     transport: call.transport,
     error: call.error,
+    participants: callParticipants(call),
   });
   for (const ws of call.wsClients) {
     try {
@@ -169,6 +187,10 @@ function broadcastVideo(
 function attachSessionEvents(call: ManagedCall) {
   call.session.on("state", (s) => {
     call.state = s;
+    broadcastState(call);
+    broadcastVideoState(call);
+  });
+  call.session.on("participants", () => {
     broadcastState(call);
     broadcastVideoState(call);
   });
@@ -261,6 +283,40 @@ async function startMediaLoops(call: ManagedCall) {
       void call.session.end("remote-ended").catch(() => undefined);
     }
   });
+
+  // 相手映像 → ブラウザ映像クライアントへ中継（backpressure 時は次のキーフレームまで脱落）
+  if (call.session.videoState.available) {
+    void (async () => {
+      for await (const frame of call.session.receivedVideo()) {
+        const packet = encodeCallVideoFrame(frame);
+        const source = frame.sourceMid ?? "";
+        for (const ws of call.videoClients) {
+          if (ws.getBufferedAmount() > 1024 * 1024) {
+            call.videoClientNeedsKey.add(source);
+            continue;
+          }
+          if (call.videoClientNeedsKey.has(source)) {
+            if (!frame.key) continue;
+            call.videoClientNeedsKey.delete(source);
+          }
+          try {
+            ws.send(packet);
+          } catch {
+            /* disconnected client */
+          }
+        }
+      }
+    })().catch((err) => {
+      log.warn({ err, sessionId: call.sessionId }, "video receive loop ended");
+      for (const ws of call.videoClients) {
+        try {
+          ws.send(JSON.stringify({ type: "video-error", error: "映像を受信できませんでした" }));
+        } catch {
+          /* disconnected client */
+        }
+      }
+    });
+  }
 }
 
 export async function startManagedCall(opts: {
@@ -269,10 +325,12 @@ export async function startManagedCall(opts: {
   to: string;
   kind?: "AUDIO" | "VIDEO";
   desktopProfile?: DesktopProfile;
+  joinOnly?: boolean;
 }): Promise<CallSessionSnapshot> {
   const kind = opts.kind ?? "AUDIO";
   const release = reserveAccount(opts.accountId);
   try {
+    clearIncomingCalls(opts.accountId);
     const existing = [...(byAccount.get(opts.accountId) ?? [])]
       .map((id) => sessions.get(id))
       .find((c) => {
@@ -288,11 +346,18 @@ export async function startManagedCall(opts: {
       throw new Error(`通話中: sessionId=${existing.sessionId}`);
     }
 
-    const created = await createDirectCallSession(opts.client, {
-      to: opts.to,
-      kind,
-      ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
-    });
+    const created = opts.to.startsWith("c")
+      ? await createGroupCallSession(opts.client, {
+          to: opts.to,
+          kind,
+          ...(opts.joinOnly ? { joinOnly: true } : {}),
+          ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
+        })
+      : await createDirectCallSession(opts.client, {
+          to: opts.to,
+          kind,
+          ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
+        });
     const session = created.session;
     const sessionId = randomUUID();
     const transport = created.transportKind;
@@ -313,6 +378,9 @@ export async function startManagedCall(opts: {
       micFrames: 0,
       remoteFrames: 0,
       videoClients: new Set(),
+      videoQueue: [],
+      videoNeedsKey: true,
+      videoClientNeedsKey: new Set(),
     };
 
     sessions.set(sessionId, call);
@@ -340,6 +408,75 @@ export async function startManagedCall(opts: {
   }
 }
 
+export async function startManagedIncomingCall(opts: {
+  accountId: string;
+  client: VylineClient;
+  callerMid: string;
+  callId: string;
+  route: Parameters<typeof createIncomingDirectCallSession>[1]["route"];
+  kind?: "AUDIO" | "VIDEO";
+  desktopProfile?: DesktopProfile;
+}): Promise<CallSessionSnapshot> {
+  const release = reserveAccount(opts.accountId);
+  try {
+    const kind = opts.kind ?? "AUDIO";
+
+    // VERIFY 応答が 10s でタイムアウトすることがある（実機で確認）。
+    // 1回きりで諦めず、セッションを作り直して再試行する（毎回新しい ephemeral 鍵）。
+    const maxAttempts = 3;
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const created = await createIncomingDirectCallSession(opts.client, {
+        callerMid: opts.callerMid,
+        callId: opts.callId,
+        route: opts.route,
+        kind,
+        ...(opts.desktopProfile ? { desktopProfile: opts.desktopProfile } : {}),
+      });
+      const sessionId = randomUUID();
+      const call: ManagedCall = {
+        sessionId,
+        accountId: opts.accountId,
+        to: opts.callerMid,
+        kind,
+        session: created.session,
+        state: "idle",
+        transport: created.transportKind,
+        startedAt: Date.now(),
+        wsClients: new Set(),
+        micQueue: [],
+        micWaiters: [],
+        micClosed: false,
+        micFrames: 0,
+        remoteFrames: 0,
+        videoClients: new Set(),
+        videoQueue: [],
+        videoNeedsKey: true,
+        videoClientNeedsKey: new Set(),
+      };
+
+      sessions.set(sessionId, call);
+      if (!byAccount.has(opts.accountId)) byAccount.set(opts.accountId, new Set());
+      byAccount.get(opts.accountId)!.add(sessionId);
+      attachSessionEvents(call);
+      call.startTask = runCallStart(call);
+      broadcastState(call);
+
+      await call.startTask;
+      if (call.session.state === "in-call") return snapshot(call);
+      lastError = call.error ? new Error(call.error) : new Error("incoming call signaling failed");
+      log.warn(
+        { sessionId, accountId: opts.accountId, attempt, maxAttempts, err: lastError },
+        "incoming call signaling failed, retrying with a fresh session",
+      );
+      cleanupCall(sessionId);
+    }
+    throw lastError ?? new Error("incoming call signaling failed");
+  } finally {
+    release();
+  }
+}
+
 export async function endManagedCall(sessionId: string, reason = "user-ended"): Promise<void> {
   const call = sessions.get(sessionId);
   if (!call) return;
@@ -357,6 +494,7 @@ function cleanupCall(sessionId: string) {
   const call = sessions.get(sessionId);
   if (!call) return;
   call.micClosed = true;
+  call.videoQueue = [];
   for (const w of call.micWaiters) w(null);
   for (const ws of call.wsClients) {
     try {
@@ -417,7 +555,16 @@ export function listAccountCalls(accountId: string): CallSessionSnapshot[] {
     .map((c) => snapshot(c!));
 }
 
+function callParticipants(call: ManagedCall): CallParticipant[] | undefined {
+  return call.session.participants?.map((member) => ({
+    mid: member.mid,
+    hasAudioStream: member.sources.some((source) => source.name === "A"),
+    hasVideoStream: member.sources.some((source) => source.name === "V"),
+  }));
+}
+
 function snapshot(call: ManagedCall): CallSessionSnapshot {
+  const participants = callParticipants(call);
   return {
     sessionId: call.sessionId,
     accountId: call.accountId,
@@ -426,6 +573,7 @@ function snapshot(call: ManagedCall): CallSessionSnapshot {
     state: call.session.state,
     transport: call.transport,
     startedAt: call.startedAt,
+    ...(participants ? { participants } : {}),
     video: {
       available: call.kind === "VIDEO",
       localEnabled: false,
@@ -497,6 +645,44 @@ function ingestCallVideoPacket(ws: ServerWebSocket<CallWsData>, data: ArrayBuffe
   if (frame.sourceMid !== undefined) return;
   if (ws.data.videoEnabled !== true) return;
   broadcastVideo(call, data.byteLength ? new Uint8Array(data) : new Uint8Array(), ws);
+
+  // Planet（LINE 相手）へも転送する。キーフレームから開始し、詰まったら作り直す。
+  if (call.videoQueue.length >= 2) {
+    call.videoQueue = [];
+    call.videoNeedsKey = true;
+    if (!frame.key) {
+      try {
+        ws.send(JSON.stringify({ type: "video-keyframe" }));
+      } catch {
+        /* disconnected client */
+      }
+      return;
+    }
+  }
+  if (call.videoNeedsKey && !frame.key) return;
+  call.videoNeedsKey = false;
+  call.videoQueue.push({
+    data: frame.data,
+    key: frame.key,
+    timestamp: frame.timestamp,
+    ...(frame.rotation !== undefined ? { rotation: frame.rotation } : {}),
+  });
+  if (!call.videoSendTask) {
+    call.videoSendTask = (async () => {
+      while (call.videoQueue.length && sessions.get(call.sessionId) === call) {
+        const next = call.videoQueue.shift()!;
+        await call.session.sendVideo(next);
+      }
+    })()
+      .catch((err) => {
+        log.warn({ err, sessionId: call.sessionId }, "protocol video send failed");
+        call.videoQueue = [];
+        call.videoNeedsKey = true;
+      })
+      .finally(() => {
+        call.videoSendTask = undefined;
+      });
+  }
 }
 
 function setVideoEnabled(ws: ServerWebSocket<CallWsData>, enabled: boolean): void {
@@ -504,6 +690,8 @@ function setVideoEnabled(ws: ServerWebSocket<CallWsData>, enabled: boolean): voi
   const call = sessions.get(ws.data.sessionId);
   if (!call || call.accountId !== ws.data.accountId || call.kind !== "VIDEO") return;
   ws.data.videoEnabled = enabled;
+  // Planet 側の映像も追随させる（sendVideo は localVideoEnabled が前提）
+  void call.session.setVideoEnabled(enabled).catch(() => undefined);
   broadcastVideoState(call);
 }
 
