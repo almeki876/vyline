@@ -51,6 +51,7 @@ const INSTALLATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 /** 通話録音の分割送信など、開始時点の認証情報を固定するためのfetch。 */
 export function captureBackendFetch() {
+  mirrorSubdeviceSessionCookies();
   const hasLocalStorage = typeof localStorage !== "undefined";
   const token = hasLocalStorage ? localStorage.getItem("vyline:subdevice-session") : null;
   const installationId = getSubdeviceInstallationId();
@@ -81,6 +82,34 @@ function getSubdeviceInstallationId(): string | null {
   return created;
 }
 
+const SUBDEVICE_SESSION_COOKIE = "vyline-subdevice-session";
+const SUBDEVICE_INSTALLATION_COOKIE = "vyline-subdevice-installation-id";
+let mirroredSubdeviceCookieSignature = "";
+
+/**
+ * アバター / スタンプは <img> で読み込まれ、認証ヘッダーを付けられない。
+ * backend は CDN 画像の GET に限って Cookie のセッションも受け付けるため、
+ * localStorage のセッションを同一オリジンの Cookie へ複写しておく。
+ * 値の実体は localStorage のものと同じで、新たな資格情報は生まれない。
+ */
+function mirrorSubdeviceSessionCookies(): void {
+  if (typeof document === "undefined" || typeof localStorage === "undefined") return;
+  const token = localStorage.getItem("vyline:subdevice-session") ?? "";
+  const installationId = token ? (getSubdeviceInstallationId() ?? "") : "";
+  const signature = `${token}\n${installationId}`;
+  if (signature === mirroredSubdeviceCookieSignature) return;
+  mirroredSubdeviceCookieSignature = signature;
+  if (token) {
+    document.cookie = `${SUBDEVICE_SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; SameSite=Lax`;
+    if (installationId) {
+      document.cookie = `${SUBDEVICE_INSTALLATION_COOKIE}=${encodeURIComponent(installationId)}; Path=/; SameSite=Lax`;
+    }
+  } else {
+    document.cookie = `${SUBDEVICE_SESSION_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`;
+    document.cookie = `${SUBDEVICE_INSTALLATION_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`;
+  }
+}
+
 /** Backend connectivity failures are reported at the initiating UI action. */
 function isBackendDown(err: unknown): boolean {
   return (
@@ -93,6 +122,7 @@ function isBackendDown(err: unknown): boolean {
 
 /** サブデバイス認証ヘッダ。raw fetch する箇所（バイナリ送受信・DL）でも同じ認証を通す。 */
 function authHeaders(): Record<string, string> {
+  mirrorSubdeviceSessionCookies();
   const headers: Record<string, string> = {};
   const sessionToken =
     typeof localStorage !== "undefined" ? localStorage.getItem("vyline:subdevice-session") : null;
