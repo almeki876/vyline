@@ -66,6 +66,7 @@
 |---|---|---|
 | 遠隔ログイン画面はサブデバイス接続のみ表示 | `GET /healthz` の応答に `lanAccess` / `localRequest` を追加。ログイン画面はマウント時に /healthz を取得し、LAN モードかつ電話自身（127.0.0.1）以外からのアクセスの場合だけ、メール / QR / トークンのタブを出さず、サブデバイスタブを初期選択にする（取得失敗時は従来表示） | LAN モードでは主ログインがサーバー側で 403 "local request required" になり使えないのに、従来はタブが見えており、押して初めて失敗に気づく状態だった。サーバー側の拒否（強制）は不変で、表示だけを実態に合わせたもの |
 | 依存パッケージのセキュリティ更新（ws / minimatch） | ルート `package.json` の overrides で ws を `^8.23.0`、minimatch を `^11.0.8` へ引き上げ（解決結果: ws 8.23.1 / minimatch 11.0.10）、`Vyline/cloudflare/package.json` の overrides に ws `^8.23.0` を追加し、両ロックファイルを更新 | Security Scan（OSV）が ws の GHSA-37g9-w4hg-h9qr と minimatch の GHSA-cf2h-pxjq-68xw 他2件（計5件）を検出したため。いずれも修正済みバージョンへの引き上げで解消 |
+| リリースノート表示のオンオフ切替 | 設定に `showWhatsNewOnUpdate`（既定 ON）を追加。OFF のときはアップデート後の What's New 自動表示を行わず、設定「情報」内の What's New への導線も出さない。トグルは設定「更新」に配置し、新規 UI 文字列2件を source-strings.json と全11ロケールへ追加 | 更新のたびにリリースノートが自動表示されるのを止めたいという要望に応えるため。サーバー側の変更は無し |
 
 ## 上流追従の手順
 

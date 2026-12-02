@@ -870,6 +870,7 @@ export const useStore = create<State>()(
         notificationsEnabled: true,
         receiveBetaUpdates: false,
         updateNotificationsEnabled: true,
+        showWhatsNewOnUpdate: true,
         webNotificationsEnabled: false,
         hideNotificationContent: true,
         betaBlockCheckManual: false,
@@ -1231,6 +1232,7 @@ export const useStore = create<State>()(
             notificationsEnabled: true,
             receiveBetaUpdates: false,
             updateNotificationsEnabled: true,
+            showWhatsNewOnUpdate: true,
             webNotificationsEnabled: false,
             hideNotificationContent: true,
             betaBlockCheckManual: false,
@@ -3821,6 +3823,7 @@ export const useStore = create<State>()(
         if (state.showManualWhatsNew) state.screen = "settings";
         state.settings.receiveBetaUpdates ??= false;
         state.settings.updateNotificationsEnabled ??= true;
+        state.settings.showWhatsNewOnUpdate ??= true;
         // Keep chat selection transient: restarting the browser restores the roster,
         // but must not reopen a conversation or fetch its message history.
         state.activeChatId = null;
@@ -3850,7 +3853,7 @@ export const useStore = create<State>()(
           state.settings.uiLanguage = "system";
         }
         const unseen = state.seenUpdateVersion !== UPDATE_NOTES.version;
-        state.showUpdateNote = unseen;
+        state.showUpdateNote = unseen && state.settings.showWhatsNewOnUpdate;
         if (state.theme) {
           const match =
             THEME_PRESETS.find((p) => p.id === state.theme.id) ??

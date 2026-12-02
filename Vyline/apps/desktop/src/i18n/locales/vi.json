@@ -413,6 +413,8 @@
   "リアクション・その他": "Phản ứng/Khác",
   "リバースプロキシ互換の分割アップロード": "Tải lên chia tách tương thích proxy ngược",
   "リリースノート": "ghi chú phát hành",
+  "アップデート後にリリースノートを表示": "Hiển thị ghi chú phát hành sau khi cập nhật",
+  "新しいバージョンの初回起動時に What's New を自動で表示します。": "Tự động hiển thị What's New khi khởi động phiên bản mới lần đầu.",
   "リンク": "liên kết",
   "レイアウトの密度や入力挙動を調整します": "Điều chỉnh mật độ bố cục và hành vi nhập liệu",
   "ログをエクスポート": "Xuất nhật ký",

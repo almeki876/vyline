@@ -413,6 +413,8 @@
   "リアクション・その他": "Reactions/Others",
   "リバースプロキシ互換の分割アップロード": "Reverse proxy compatible split upload",
   "リリースノート": "release notes",
+  "アップデート後にリリースノートを表示": "Show release notes after an update",
+  "新しいバージョンの初回起動時に What's New を自動で表示します。": "Automatically show What's New the first time a new version starts.",
   "リンク": "link",
   "レイアウトの密度や入力挙動を調整します": "Adjust layout density and input behavior",
   "ログをエクスポート": "Export log",

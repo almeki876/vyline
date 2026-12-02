@@ -256,6 +256,8 @@ export type Settings = {
   receiveBetaUpdates: boolean;
   /** Show available release badges in the sidebar. */
   updateNotificationsEnabled: boolean;
+  /** アップデート後に What's New（リリースノート）を自動表示する */
+  showWhatsNewOnUpdate: boolean;
   webNotificationsEnabled?: boolean;
   hideNotificationContent?: boolean;
   /** ベータ: プロフィールにブロック確認導線を表示 */

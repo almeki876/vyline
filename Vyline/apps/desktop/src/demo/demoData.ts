@@ -273,6 +273,7 @@ export const demoSettings: Settings = {
   notificationsEnabled: true,
   receiveBetaUpdates: false,
   updateNotificationsEnabled: true,
+  showWhatsNewOnUpdate: true,
   betaBlockCheckManual: false,
   betaBlockCheckAuto: false,
   betaMidSearch: false,
