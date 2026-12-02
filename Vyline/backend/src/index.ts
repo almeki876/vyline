@@ -75,13 +75,49 @@ function allowedCorsOrigin(origin: string | undefined) {
   return resolveCorsOrigin(origin, CORS_ORIGINS, CORS_ORIGIN);
 }
 
+const SUBDEVICE_SESSION_COOKIE = "vyline-subdevice-session";
+const SUBDEVICE_INSTALLATION_COOKIE = "vyline-subdevice-installation-id";
+
+/**
+ * CDN 画像の GET かどうか。アバター / スタンプは <img> で読み込まれ、
+ * <img> は Authorization / X-Vyline-Installation-Id ヘッダーを付けられない。
+ * そのため、この経路に限って Cookie に複写されたセッションも受け付ける
+ * （検証は従来どおり getSubdeviceSession で行い、対象は読み取り専用の
+ * CDN キャッシュプロキシのみに限定する）。
+ */
+function isCdnImageRequest(c: Context): boolean {
+  return c.req.method === "GET" && /^\/(?:api\/)?cdn(?:\/|$)/.test(c.req.path);
+}
+
+function subdeviceCookieValue(c: Context, name: string): string {
+  const header = c.req.header("cookie");
+  if (!header) return "";
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    const value = part.slice(eq + 1).trim();
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return "";
+}
+
 function subdeviceInstallationId(c: Context) {
-  return c.req.header("x-vyline-installation-id");
+  const fromHeader = c.req.header("x-vyline-installation-id");
+  if (fromHeader) return fromHeader;
+  if (!isCdnImageRequest(c)) return undefined;
+  return subdeviceCookieValue(c, SUBDEVICE_INSTALLATION_COOKIE) || undefined;
 }
 
 function subdeviceBearer(c: Context) {
   const auth = c.req.header("authorization") ?? "";
-  return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (auth.startsWith("Bearer ")) return auth.slice(7).trim();
+  if (!isCdnImageRequest(c)) return "";
+  return subdeviceCookieValue(c, SUBDEVICE_SESSION_COOKIE);
 }
 
 function isPublicPairingRequest(path: string, method: string) {
