@@ -413,6 +413,8 @@
   "リアクション・その他": "Reaktionen/Sonstiges",
   "リバースプロキシ互換の分割アップロード": "Reverse-Proxy-kompatibler Split-Upload",
   "リリースノート": "Versionshinweise",
+  "アップデート後にリリースノートを表示": "Release-Hinweise nach einem Update anzeigen",
+  "新しいバージョンの初回起動時に What's New を自動で表示します。": "What's New beim ersten Start einer neuen Version automatisch anzeigen.",
   "リンク": "Link",
   "レイアウトの密度や入力挙動を調整します": "Passen Sie die Layoutdichte und das Eingabeverhalten an",
   "ログをエクスポート": "Protokoll exportieren",

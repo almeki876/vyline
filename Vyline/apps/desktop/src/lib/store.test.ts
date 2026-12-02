@@ -6,6 +6,7 @@ describe("useStore account initialization", () => {
     const settings = useStore.getState().settings;
     expect(settings.receiveBetaUpdates).toBe(false);
     expect(settings.updateNotificationsEnabled).toBe(true);
+    expect(settings.showWhatsNewOnUpdate).toBe(true);
   });
 
   it("reopens What's New from settings without changing the seen version", () => {

@@ -789,6 +789,16 @@ function UpdatesSection() {
             label={uiText("更新通知を表示")}
           />
         </Row>
+        <Row
+          title={uiText("アップデート後にリリースノートを表示")}
+          desc={uiText("新しいバージョンの初回起動時に What's New を自動で表示します。")}
+        >
+          <Toggle
+            checked={settings.showWhatsNewOnUpdate ?? true}
+            onChange={(value) => updateSetting("showWhatsNewOnUpdate", value)}
+            label={uiText("アップデート後にリリースノートを表示")}
+          />
+        </Row>
       </Card>
       <button
         type="button"
@@ -2952,25 +2962,27 @@ function InfoSection() {
           </p>
         </div>
 
-        <div className="border-t border-[var(--vy-border)] p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="text-sm font-semibold">What's New / {uiText("更新履歴")}</h3>
-              <p className="mt-1 text-xs text-[var(--vy-text-dim)]">
-                {uiText("Vyline {{version}} で追加・修正された内容を確認できます。", {
-                  version: UPDATE_NOTES.version,
-                })}
-              </p>
+        {settings.showWhatsNewOnUpdate !== false && (
+          <div className="border-t border-[var(--vy-border)] p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-semibold">What's New / {uiText("更新履歴")}</h3>
+                <p className="mt-1 text-xs text-[var(--vy-text-dim)]">
+                  {uiText("Vyline {{version}} で追加・修正された内容を確認できます。", {
+                    version: UPDATE_NOTES.version,
+                  })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openManualWhatsNew}
+                className="min-h-10 rounded-lg bg-[var(--vy-accent)] px-4 py-2 text-sm font-semibold text-[var(--vy-accent-contrast)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)]"
+              >
+                {uiText("What's Newを開く")}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={openManualWhatsNew}
-              className="min-h-10 rounded-lg bg-[var(--vy-accent)] px-4 py-2 text-sm font-semibold text-[var(--vy-accent-contrast)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)]"
-            >
-              {uiText("What's Newを開く")}
-            </button>
           </div>
-        </div>
+        )}
 
         {/* author */}
         <div className="border-t border-[var(--vy-border)] px-5 py-3">
