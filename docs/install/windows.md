@@ -1,26 +1,26 @@
 # Windowsで使い始める
 
-安定版 **1.2.6** の手順です。
+安定版 **1.2.7** の手順です。
 Windows x64向けのSetupとポータブルZIPを公開しています。
 Bunの事前インストールは不要です。コマンドで使いたい場合は、Windowsでも同じ `vyl` CLIを登録できます。[Bun + vylの手順](./cli.md)を参照してください。
 
 ## インストーラーで導入する
 
-1. [VylineSetup-1.2.6.exe](https://github.com/almeki876/vyline/releases/download/v1.2.6/VylineSetup-1.2.6.exe)をダウンロードします。
+1. [VylineSetup-1.2.7.exe](https://github.com/almeki876/vyline/releases/download/v1.2.7/VylineSetup-1.2.7.exe)をダウンロードします。
 2. ファイルを開き、インストーラーの案内に従います。
 3. スタートメニューからVylineを起動します。
 4. ブラウザが開いたら、[ログインと初回設定](../start-here.md#ログインと初回設定)へ進みます。
 
-配布元は[Project VylineのRelease](https://github.com/almeki876/vyline/releases/tag/v1.2.6)です。
-SHA-256は[SHA256SUMS.txt](https://github.com/almeki876/vyline/releases/download/v1.2.6/SHA256SUMS.txt)と照合できます。
+配布元は[Project VylineのRelease](https://github.com/almeki876/vyline/releases/tag/v1.2.7)です。
+SHA-256は[SHA256SUMS.txt](https://github.com/almeki876/vyline/releases/download/v1.2.7/SHA256SUMS.txt)と照合できます。
 
 ```powershell
-Get-FileHash .\VylineSetup-1.2.6.exe -Algorithm SHA256
+Get-FileHash .\VylineSetup-1.2.7.exe -Algorithm SHA256
 ```
 
 ## インストールせず使う
 
-1. [Vyline-portable-1.2.6.zip](https://github.com/almeki876/vyline/releases/download/v1.2.6/Vyline-portable-1.2.6.zip)をダウンロードします。
+1. [Vyline-portable-1.2.7.zip](https://github.com/almeki876/vyline/releases/download/v1.2.7/Vyline-portable-1.2.7.zip)をダウンロードします。
 2. ZIPをフォルダへ展開します。
 3. 展開先の `Vyline.exe` を実行します。ZIPの中から直接実行しないでください。
 
