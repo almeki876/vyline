@@ -203,7 +203,14 @@ app.use(
   }),
 );
 
-app.get("/healthz", (c) => c.json({ ok: true, status: "ready" }));
+app.get("/healthz", (c) =>
+  c.json({
+    ok: true,
+    status: "ready",
+    lanAccess: LAN_ACCESS,
+    localRequest: c.req.header("x-vyline-local-request") === "1",
+  }),
+);
 app.get("/api/v1/status", (c) =>
   c.json({
     ok: true,

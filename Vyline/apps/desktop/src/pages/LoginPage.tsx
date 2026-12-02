@@ -83,6 +83,7 @@ export function LoginPage() {
 
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [remoteLan, setRemoteLan] = useState(false);
 
   // 事前選択アカウントが後から決まった場合（サイドバーから遷移）にも追従する
   useEffect(() => {
@@ -110,6 +111,25 @@ export function LoginPage() {
       await refreshSessions();
     })();
   }, [bootstrap, refreshSessions]);
+
+  // LAN モードで電話自身以外から開いた場合、主ログインはサーバー側で
+  // 403 になり使えないため、サブデバイス接続だけを表示する。
+  // 判定できない場合は従来表示のままにする（フェイルオープン）。
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/healthz");
+        if (!res.ok) return;
+        const data = (await res.json()) as { lanAccess?: boolean; localRequest?: boolean };
+        if (data.lanAccess === true && data.localRequest === false) {
+          setRemoteLan(true);
+          setTab("subdevice");
+        }
+      } catch {
+        // 取得失敗時は従来表示
+      }
+    })();
+  }, []);
 
   // 起動直後の自動遷移は「サイドバーから開いたログイン画面」では行わない
   useEffect(() => {
@@ -407,21 +427,23 @@ export function LoginPage() {
           )}
 
           <div className="mb-6 space-y-2">
-            <div className="flex bg-[var(--vy-surface-2)] rounded-xl p-1">
-              {loginTabs.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTab(t)}
-                  className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    tab === t ? "text-[var(--vy-accent-contrast)]" : "text-[var(--vy-text-dim)]"
-                  }`}
-                  style={tab === t ? { background: "var(--vy-accent)" } : undefined}
-                >
-                  {t === "email" ? "メール" : t === "qr" ? "QR コード" : "トークン"}
-                </button>
-              ))}
-            </div>
+            {!remoteLan && (
+              <div className="flex bg-[var(--vy-surface-2)] rounded-xl p-1">
+                {loginTabs.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTab(t)}
+                    className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      tab === t ? "text-[var(--vy-accent-contrast)]" : "text-[var(--vy-text-dim)]"
+                    }`}
+                    style={tab === t ? { background: "var(--vy-accent)" } : undefined}
+                  >
+                    {t === "email" ? "メール" : t === "qr" ? "QR コード" : "トークン"}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setTab("subdevice")}
