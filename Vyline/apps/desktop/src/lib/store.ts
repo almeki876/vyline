@@ -615,11 +615,12 @@ function messagePreview(m: Message): string {
 
 export const UPDATE_NOTES = {
   version: PRODUCT_VERSION,
-  title: `Vyline ${PRODUCT_VERSION} — 通話の接続修正と更新確認の参照先変更`,
+  title: `Vyline ${PRODUCT_VERSION} — ログイン画面の改善とサブデバイス表示の修正`,
   items: [
-    "通話（音声・ビデオ）が接続できない問題を修正しました",
-    "更新確認が本リポジトリ（almeki876/vyline）のリリースを見るようになりました",
-    "Galaxy（Samsung）端末向けの chroot 運用ガイドを追加しました",
+    "LAN・外部から開いたときのログイン画面が、サブデバイス接続専用の表示になりました",
+    "サブデバイス接続でアバターやスタンプの画像が表示されない問題を修正しました",
+    "設定でリリースノート（更新内容）の自動表示をオフにできるようになりました",
+    "依存パッケージのセキュリティ更新を行いました",
   ],
 };
 
