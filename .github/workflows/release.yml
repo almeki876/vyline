@@ -3,6 +3,20 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Recovery path: publish the Release page for an existing tag from the
+  # artifacts of an earlier Release run (e.g. when publish was skipped
+  # because the macOS jobs never started). Builds do not rerun, so the
+  # published Docker image digest is untouched.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to publish (e.g. v1.2.8)"
+        required: true
+        type: string
+      source_run_id:
+        description: "Release run id that produced the windows/linux artifacts"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -13,6 +27,7 @@ env:
 
 jobs:
   quality:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +53,7 @@ jobs:
       - run: bun run test
 
   windows:
+    if: github.event_name == 'push'
     needs: quality
     runs-on: windows-latest
     steps:
@@ -69,6 +85,7 @@ jobs:
             dist/windows/Vyline-portable-*.zip
 
   linux:
+    if: github.event_name == 'push'
     needs: quality
     runs-on: ubuntu-latest
     steps:
@@ -90,6 +107,7 @@ jobs:
           path: dist/linux/Vyline-linux-x64-*.tar.gz
 
   macos:
+    if: github.event_name == 'push'
     needs: quality
     strategy:
       fail-fast: false
@@ -123,6 +141,7 @@ jobs:
           path: dist/macos/Vyline-macos-${{ matrix.arch }}-*.zip
 
   docker:
+    if: github.event_name == 'push'
     needs: quality
     name: Build ${{ matrix.platform }} image
     runs-on: ${{ matrix.runner }}
@@ -181,6 +200,7 @@ jobs:
           retention-days: 1
 
   docker-manifest:
+    if: github.event_name == 'push'
     needs: docker
     name: Publish multi-architecture image
     runs-on: ubuntu-24.04
@@ -226,29 +246,84 @@ jobs:
           docker buildx imagetools inspect "$IMAGE_TAG" --raw |
             jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]'
 
+  # The Release page must not wait on the macOS jobs: they can sit queued
+  # indefinitely (runner billing/limit) while Windows/Linux/Docker are done.
+  # macOS assets are appended afterwards by publish-macos when they finish.
   publish:
-    needs: [windows, linux, macos, docker-manifest]
+    needs: [windows, linux, docker-manifest]
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' ||
+       (needs.windows.result == 'success' &&
+        needs.linux.result == 'success' &&
+        needs.docker-manifest.result == 'success'))
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          pattern: "{windows-installer,linux-archive,macos-arm64,macos-x64}"
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - name: Refuse to overwrite an existing release
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; published releases are immutable." >&2
+            exit 1
+          fi
+      - name: Download Windows/Linux artifacts from this run
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "{windows-installer,linux-archive}"
           path: dist
           merge-multiple: true
-      - name: Generate SHA-256 checksums
+      - name: Download Windows/Linux artifacts from the source run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "{windows-installer,linux-archive}"
+          path: dist
+          merge-multiple: true
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+      - name: Download macOS artifacts from the source run if present
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "{macos-arm64,macos-x64}"
+          path: dist
+          merge-multiple: true
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify required assets and generate SHA-256 checksums
         run: |
+          set -euo pipefail
           cd dist
-          sha256sum VylineSetup-*.exe Vyline-portable-*.zip Vyline-linux-x64-*.tar.gz Vyline-macos-*.zip > SHA256SUMS.txt
+          for pattern in 'VylineSetup-*.exe' 'Vyline-portable-*.zip' 'Vyline-linux-x64-*.tar.gz'; do
+            compgen -G "$pattern" >/dev/null || { echo "Missing required release asset: $pattern" >&2; exit 1; }
+          done
+          shopt -s nullglob
+          files=(VylineSetup-*.exe Vyline-portable-*.zip Vyline-linux-x64-*.tar.gz Vyline-macos-*.zip)
+          printf '%s\n' "${files[@]}" | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Fill version in release notes
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           sed -i "s/X\.Y\.Z/${VERSION}/g" .github/release-body.md
+          if ! compgen -G 'dist/Vyline-macos-*.zip' >/dev/null; then
+            printf '\n<!-- macos-assets-pending -->\n> macOS版はビルド完了後にこのページへ追加される場合があります。\n> macOS builds may be added to this page after they finish building.\n' >> .github/release-body.md
+          fi
       - uses: softprops/action-gh-release@v2
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
-          fail_on_unmatched_files: true
+          tag_name: ${{ env.RELEASE_TAG }}
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
+          make_latest: ${{ !contains(env.RELEASE_TAG, '-') }}
+          # Required assets are verified above; the macOS glob may
+          # legitimately match nothing when those jobs never started.
+          fail_on_unmatched_files: false
           body_path: .github/release-body.md
           generate_release_notes: true
           files: |
@@ -257,3 +332,39 @@ jobs:
             dist/Vyline-linux-x64-*.tar.gz
             dist/Vyline-macos-*.zip
             dist/SHA256SUMS.txt
+
+  # Append macOS assets to the already-published release when the macOS
+  # jobs eventually succeed, and refresh SHA256SUMS.txt to cover all assets.
+  publish-macos:
+    needs: [macos, publish]
+    if: >-
+      always() && github.event_name == 'push' &&
+      needs.macos.result == 'success' &&
+      needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "{macos-arm64,macos-x64}"
+          path: dist
+          merge-multiple: true
+      - name: Append macOS assets and refresh checksums
+        run: |
+          set -euo pipefail
+          mkdir -p existing
+          gh release download "$RELEASE_TAG" --dir existing --pattern 'Vyline*' || true
+          cp -n existing/Vyline* dist/ 2>/dev/null || true
+          cd dist
+          shopt -s nullglob
+          files=(VylineSetup-*.exe Vyline-portable-*.zip Vyline-linux-x64-*.tar.gz Vyline-macos-*.zip)
+          test "${#files[@]}" -ge 5
+          printf '%s\n' "${files[@]}" | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" Vyline-macos-*.zip SHA256SUMS.txt --clobber
+          gh release view "$RELEASE_TAG" --json body --jq .body > /tmp/release-body.md
+          sed -i '/macos-assets-pending/d; /macOS版はビルド完了後/d; /macOS builds may be added/d' /tmp/release-body.md
+          gh release edit "$RELEASE_TAG" --notes-file /tmp/release-body.md
