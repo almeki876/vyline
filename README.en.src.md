@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almeki876/vyline/releases/tag/v1.2.7"><img alt="Stable 1.2.7" src="https://img.shields.io/badge/version-1.2.7-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
+  <a href="https://github.com/almeki876/vyline/releases/tag/v1.2.8"><img alt="Stable 1.2.8" src="https://img.shields.io/badge/version-1.2.8-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-eeeeee?style=flat-square&amp;labelColor=181818" />
   <a href="https://技術者倫理.com"><img alt="Engineering ethics observed" src="https://img.shields.io/badge/%E6%8A%80%E8%A1%93%E8%80%85%E5%80%AB%E7%90%86-%E9%81%B5%E5%AE%88%E6%B8%88%E3%81%BF-0a0a0a?style=for-the-badge&amp;labelColor=ffffff" /></a>
   <img alt="runtime Bun" src="https://img.shields.io/badge/runtime-Bun-000000?style=flat-square" />
@@ -29,7 +29,7 @@
 > Vyline is an unofficial client and is not affiliated with LINE Corporation or LY Corporation. Understand the risks to your account and data, as well as LINE's terms, before using it. See [Privacy and Data](docs/user-guide/privacy-and-data.en.md).
 
 > [!NOTE]
-> **v1.2.7 is the current stable release and development baseline.** Improves Desktop history-import diagnostics and actionable error messages, and fixes macOS release signing verification. OpenChat is currently unsupported. [Release](https://github.com/almeki876/vyline/releases/tag/v1.2.7) · [Changelog](CHANGELOG.md) (Japanese only)
+> **v1.2.8 is the current stable release and development baseline.** Improves Desktop history-import diagnostics and actionable error messages, and fixes macOS release signing verification. OpenChat is currently unsupported. [Release](https://github.com/almeki876/vyline/releases/tag/v1.2.8) · [Changelog](CHANGELOG.md) (Japanese only)
 
 ## About Vyline
 
@@ -48,20 +48,20 @@ See the [Feature Guide](docs/features.en.md) for descriptions and limitations an
 
 ## Get started
 
-**The stable release is 1.2.7.** Choose the instructions for your environment.
+**The stable release is 1.2.8.** Choose the instructions for your environment.
 
 | Environment | Download or method | Installation guide |
 | --- | --- | --- |
-| Windows x64 | [Setup.exe](https://github.com/almeki876/vyline/releases/download/v1.2.7/VylineSetup-1.2.7.exe) / [Portable ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.7/Vyline-portable-1.2.7.zip). No Bun installation required | [Windows](docs/install/windows.md) (Japanese only) |
-| Linux x64 | [tar.gz](https://github.com/almeki876/vyline/releases/download/v1.2.7/Vyline-linux-x64-1.2.7.tar.gz). No Bun installation required | [Linux](docs/install/linux.md) (Japanese only) |
-| macOS | [Apple Silicon ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.7/Vyline-macos-arm64-1.2.7.zip) / [Intel ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.7/Vyline-macos-x64-1.2.7.zip) | [macOS](docs/install/macos.md) (Japanese only) |
+| Windows x64 | [Setup.exe](https://github.com/almeki876/vyline/releases/download/v1.2.8/VylineSetup-1.2.8.exe) / [Portable ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.8/Vyline-portable-1.2.8.zip). No Bun installation required | [Windows](docs/install/windows.md) (Japanese only) |
+| Linux x64 | [tar.gz](https://github.com/almeki876/vyline/releases/download/v1.2.8/Vyline-linux-x64-1.2.8.tar.gz). No Bun installation required | [Linux](docs/install/linux.md) (Japanese only) |
+| macOS | [Apple Silicon ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.8/Vyline-macos-arm64-1.2.8.zip) / [Intel ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.8/Vyline-macos-x64-1.2.8.zip) | [macOS](docs/install/macos.md) (Japanese only) |
 | Docker / Web | Run on an amd64 or arm64 server | [Docker](docs/install/docker.md) (Japanese only) |
 | Android (Galaxy, rooted) | chroot-based hosting for stock kernels (Magisk module) | [vyline-galaxy](https://github.com/almeki876/vyline-galaxy) |
 
 For a command-first setup, the **Bun + vyl CLI** works the same on Windows, macOS, and Linux. [Register and start vyl](docs/install/cli.md) (Japanese only)
 
 Continue with [Login and initial setup](docs/start-here.md#ログインと初回設定) (Japanese only). Read the [Update Guide](docs/user-guide/update.md) (Japanese only) before updating.
-Verify downloads against [SHA256SUMS.txt](https://github.com/almeki876/vyline/releases/download/v1.2.7/SHA256SUMS.txt).
+Verify downloads against [SHA256SUMS.txt](https://github.com/almeki876/vyline/releases/download/v1.2.8/SHA256SUMS.txt).
 
 ## Before you use Vyline
 
