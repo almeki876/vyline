@@ -12,6 +12,7 @@ import {
   recreateE2EEGroupKey,
   decryptLetterSealingMessage,
   invalidatePeerPubCache,
+  invalidateSelfKeyCache,
   LETTER_SEALING_CONTENT_TYPE,
 } from "@vyline/protocol";
 import { log } from "./runtime.js";
@@ -40,8 +41,18 @@ export const groupKeyWarmFailed = new KeyedSet();
 /** warm 進行中。同時呼び出しの重複を防ぐ */
 const groupKeyWarmInflight = new InflightCache<void>();
 
-/** DM 公開鍵キャッシュ掃除を msg ごとに繰り返さない */
-const dmPubKeyCleared = new KeyedSet();
+/**
+ * DM 公開鍵キャッシュ掃除を msg ごとに繰り返さない。
+ * ただし恒久的に掃除済み扱いにすると、相手の鍵ローテ後に古い公開鍵を
+ * 掴み続けて復号失敗が固定化するため、60 秒のクールダウン後に再掃除を許す
+ * （自フォークの Map<string, number> + 60 秒と同等。上流のキャッシュ基盤に
+ * 合わせ、ログアウト時のアカウント単位解放が効く TtlCache で持つ）。
+ */
+const DM_PUBKEY_CLEAR_COOLDOWN_MS = 60_000;
+const dmPubKeyCleared = new TtlCache<true>({
+  ttlMs: DM_PUBKEY_CLEAR_COOLDOWN_MS,
+  maxSize: 512,
+});
 
 /**
  * フルリトライ（鍵キャッシュ掃除＋再取得＋再復号）まで失敗した鍵ペア。
@@ -306,6 +317,10 @@ export async function decryptE2EEMessageSafe(
     );
 
     try {
+      // 自鍵のメモリキャッシュが古い（ローテ前の）鍵を掴んでいる可能性があるため、
+      // ストレージから再同期させる。DM/グループ共通。
+      const selfKeyId = isSelf ? senderKeyId : receiverKeyId;
+      if (selfKeyId !== null) invalidateSelfKeyCache(client, selfKeyId);
       if (!isGroupLike) {
         const clearKey = e2eeChatCacheKey(accountId, chatMid);
         if (!dmPubKeyCleared.has(clearKey)) {
@@ -320,7 +335,7 @@ export async function decryptE2EEMessageSafe(
           if (peerMid.startsWith("u") && receiverKeyId !== null) {
             invalidatePeerPubCache(client, peerMid, receiverKeyId);
           }
-          dmPubKeyCleared.add(clearKey);
+          dmPubKeyCleared.set(clearKey, true);
         }
       } else {
         if (senderKeyId !== null) {
@@ -392,7 +407,18 @@ function protocolErrorText(error: unknown): string {
   const data = (error as { data?: unknown }).data;
   if (!data || typeof data !== "object") return message;
   const fields = data as { code?: unknown; reason?: unknown };
-  const code = typeof fields.code === "string" ? fields.code : "";
+  // LINE は復旧コードを InternalError.data.code に数値で返すことがある。
+  // 名前へ変換しておかないと E2EE_UPDATE_SENDER_KEY 等の判定をすり抜ける。
+  const numericCodeName =
+    typeof fields.code === "number"
+      ? {
+          5: "NOT_FOUND",
+          83: "E2EE_UPDATE_SENDER_KEY",
+          98: "E2EE_RETRY_PLAIN",
+          99: "E2EE_RECREATE_GROUP_KEY",
+        }[fields.code]
+      : undefined;
+  const code = typeof fields.code === "string" ? fields.code : (numericCodeName ?? "");
   const reason = typeof fields.reason === "string" ? fields.reason : "";
   return [message, code, reason].filter(Boolean).join(" ");
 }
@@ -424,6 +450,18 @@ export function isRetryPlainError(error: unknown): boolean {
   const errMsg = protocolErrorText(error);
   const lower = errMsg.toLowerCase();
   return errMsg.includes("E2EE_RETRY_PLAIN") || lower.includes("member settings off");
+}
+
+/**
+ * 平文フォールバックが許されるのは、サーバーが E2EE_RETRY_PLAIN を返した場合か、
+ * 1:1 で相手が E2EE 非対応と判明した場合のみ。グループで安易に平文へ落とすと
+ * 暗号化ポリシーを破るため、それ以外のエラーは呼び出し側で投げ直す。
+ */
+export function canRetryPlainSend(chatMid: string, error: unknown): boolean {
+  const isGroup = chatMid.startsWith("c") || chatMid.startsWith("r");
+  return (
+    isRetryPlainError(error) || (!isGroup && protocolErrorText(error).includes("Not support E2EE"))
+  );
 }
 
 /**
@@ -486,11 +524,10 @@ export const noE2eePeers = new KeyedSet();
 
 export function markNoE2eePeer(accountId: string, chatMid: string, error: unknown): void {
   const errMsg = protocolErrorText(error);
-  if (
-    errMsg.includes("Not support E2EE") ||
-    errMsg.includes("NoE2EEKey") ||
-    errMsg.includes("E2EE_RETRY_PLAIN")
-  ) {
+  // 平文で送ってよいと判定できた相手だけを平文固定にする。グループの
+  // "Not support E2EE" 等、canRetryPlainSend が許さないエラーで固定すると
+  // 以降ずっと平文送信になってしまうため、判定を canRetryPlainSend に揃える。
+  if (canRetryPlainSend(chatMid, error) || errMsg.includes("NoE2EEKey")) {
     noE2eePeers.add(e2eeChatCacheKey(accountId, chatMid));
   }
 }

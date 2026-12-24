@@ -10,6 +10,7 @@ import {
   ensureValidE2EEIdentity,
   recreateE2EEGroupKey,
   encryptLetterSealingMessage,
+  invalidateSelfKeyCache,
   LETTER_SEALING_CONTENT_TYPE,
 } from "@vyline/protocol";
 import {
@@ -21,6 +22,7 @@ import { writeMediaStorage } from "../../storage/mediaStorage.js";
 import { assertChatUnlocked, log, requireClient, resolveMyMid, withTimeout } from "./runtime.js";
 import { TtlCache } from "./cache.js";
 import {
+  canRetryPlainSend,
   e2eeChatCacheKey,
   ensureE2EEIdentityCached,
   ensureGroupE2EEKey,
@@ -118,8 +120,8 @@ const SEND_BLOCKED_CHECK_TIMEOUT_MS = Number(process.env.VYLINE_SEND_BLOCKED_TIM
  *
  * @vyline/protocol の encryptLetterSealingMessage で自前に暗号化した chunks を
  * 直接 sendMessage に渡す (プロトコルスタック標準の「e2ee:true を渡して内部で再帰的に
- * encrypt-then-resend する」実装には依存しない)。失敗した場合は sender key
- * ローテート → プレーンテキストの順にフォールバックする。
+ * encrypt-then-resend する」実装には依存しない)。鍵更新は LINE の復旧コードに従い、
+ * 平文は相手側の非対応またはサーバー指示が確認できた場合に限る。
  */
 export async function sendMessage(
   accountId: string,
@@ -192,10 +194,10 @@ export async function sendMessage(
       baseContentMetadata.NOTIFICATION_DISABLED = "true";
     }
 
-    // 暗号化段（相手の鍵取得＋封緘）まで完了したか。送信 RPC と暗号化段では
-    // 失敗時の扱いが違う: 暗号化段の失敗ではまだ何も送られていないので
-    // 平文フォールバックが安全だが、送信 RPC のタイムアウトは結果不明
-    // （二重送信の恐れ）なのでフォールバックしない。
+    // 暗号化段（相手の鍵取得＋封緘）まで完了したか。送信 RPC のタイムアウトは
+    // 結果不明（二重送信の恐れ）なので平文フォールバックしない。暗号化段の
+    // 失敗は未送信が確定しているが、それでも平文へ落とすのは
+    // canRetryPlainSend（サーバー指示か 1:1 の非対応）の場合のみ。
     let encryptCompleted = false;
     const tryE2eeSend = async () => {
       encryptCompleted = false;
@@ -264,6 +266,7 @@ export async function sendMessage(
           const status = await ensureValidE2EEIdentity(client, {
             forceNewSenderKey: true,
           });
+          invalidateSelfKeyCache(client);
           log.info({ accountId, ...status }, "E2EE sender key rotated");
           const sent = await tryE2eeSend();
           return await finish(sent, true);
@@ -312,16 +315,21 @@ export async function sendMessage(
 
       const finalMsg = err instanceof Error ? err.message : String(err);
       markNoE2eePeer(accountId, chatMid, err);
-      // 暗号化段で失敗した場合は未送信が確定しているため、エラー種別を問わず
-      // （タイムアウト含む）平文フォールバックへ進む。送信 RPC 段の失敗は
-      // 従来どおり E2EE 系エラーだけをフォールバック対象にする（タイムアウトは
-      // 結果不明として throw し、呼び出し側が deliveryStatus=unknown で扱う）。
+      // 送信 RPC 段の失敗は E2EE 系エラーだけをフォールバック対象にする
+      // （タイムアウトは結果不明として throw し、呼び出し側が
+      // deliveryStatus=unknown で扱う）。暗号化段の失敗は未送信が確定して
+      // いるが、下の canRetryPlainSend ゲートはどちらの段でも通す。
       if (encryptCompleted && !isE2EESendError(err) && !isSenderKeyError(err)) {
         throw err;
       }
 
       // グループ鍵再作成が必要なのに失敗した場合は plain に落とさない（暗号化ポリシー）
       if (isGroupKeyRecreateError(err) || isMissingGroupKeyError(err)) {
+        throw err;
+      }
+
+      // 平文フォールバックはサーバー指示か 1:1 の非対応が確認できた場合のみ
+      if (!canRetryPlainSend(chatMid, err)) {
         throw err;
       }
 
@@ -483,6 +491,10 @@ export async function sendMedia(
             await ensureGroupKeyReadyForSend(client, accountId, chatMid);
           }
         } catch (err) {
+          // 鍵が存在しないグループは E2EE 未使用として plain が従来仕様。
+          // それ以外の失敗を平文で握り潰さない（サーバー指示がある場合のみ許可）。
+          if (!canRetryPlainSend(chatMid, err) && !isMissingGroupKeyError(err)) throw err;
+          markNoE2eePeer(accountId, chatMid, err);
           log.warn(
             { accountId, chatMid, err: err instanceof Error ? err.message : String(err) },
             "group E2EE key setup failed — sending media as plain",
@@ -542,6 +554,7 @@ export async function sendMedia(
           );
           try {
             await ensureValidE2EEIdentity(client, { forceNewSenderKey: true });
+            invalidateSelfKeyCache(client);
             await tryUpload();
             log.info(
               { accountId, chatMid, mediaType, size: binary.byteLength, rotated: true },
@@ -654,6 +667,8 @@ export async function sendMediaBatch(
             await ensureGroupKeyReadyForSend(client, accountId, chatMid);
           }
         } catch (err) {
+          if (!canRetryPlainSend(chatMid, err) && !isMissingGroupKeyError(err)) throw err;
+          markNoE2eePeer(accountId, chatMid, err);
           log.warn(
             { accountId, chatMid, err: err instanceof Error ? err.message : String(err) },
             "group E2EE key setup failed — sending media batch as plain",
@@ -844,6 +859,7 @@ export async function sendMediaBatch(
             );
             try {
               await ensureValidE2EEIdentity(client, { forceNewSenderKey: true });
+              invalidateSelfKeyCache(client);
               const message = await tryUpload();
               previousMessageId = message.id;
               count++;

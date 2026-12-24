@@ -84,9 +84,13 @@ nezumi v1.2.4（830e3930、PR #415〜#532）を基本全部マージした。
 - プロトコルは almeki876/vyline-api へ上流 fa073a7 をマージ
   （競合なし。tqmane由来5コミットは全て保持され、上流に吸収されて
   いなかった）。
-- 例外: Tailscale sidecar は上流mainで削除済みのため取り込んでいない。
-  旧プラグイン（create-plugin）は上流方針どおり削除し、新プラグイン
-  基盤（plugin-sdk）を採用した。
+- 旧プラグイン（create-plugin）は上流方針どおり削除し、新プラグイン
+  基盤（plugin-sdk）を採用した。Tailscale sidecar は v1.2.4 時点の
+  上流実装をそのまま取り込んだ（上流mainでは後に削除されているため、
+  次回追従時に再判定する）。
+- MCP HTTP認証は上流方式（Bearerトークン＋readスコープ＋アカウント
+  allowlist）へ寄せた。自フォーク旧方式（CF Access JWTのみ・loopback
+  無トークン・VYLINE_MCP_* 環境変数）は廃止。
 - あわせて、モバイル幅で更新画面が表示されなかった不具合と、
   チャットボタンで一覧へ戻らなかった不具合を修正した
   （chat-shell のペイン表示条件に updater を追加、回帰テスト付き）。

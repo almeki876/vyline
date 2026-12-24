@@ -13,7 +13,17 @@
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { letterSealingAAD, letterSealingSharedSecret } from "@vyline/protocol";
-import { decryptE2EEMessageSafe } from "./e2ee.js";
+import {
+  canRetryPlainSend,
+  decryptE2EEMessageSafe,
+  e2eeChatCacheKey,
+  isGroupKeyRecreateError,
+  isMissingGroupKeyError,
+  isRetryPlainError,
+  isSenderKeyError,
+  markNoE2eePeer,
+  noE2eePeers,
+} from "./e2ee.js";
 
 const MY_MID = "u-self00000000000000000000000000000";
 
@@ -180,5 +190,92 @@ describe("decryptE2EEMessageSafe — group self history", () => {
       msg,
     );
     expect(out).toBe(msg);
+  });
+});
+
+/**
+ * 平文フォールバック制限（自フォーク tqmane 由来）の再適用ピン。
+ * 平文が許されるのはサーバー指示（E2EE_RETRY_PLAIN / member settings off）か
+ * 1:1 の相手非対応（Not support E2EE）のみ。それ以外はグループ・1:1 とも不可。
+ * LINE が復旧コードを数値（data.code）で返しても同じ判定になること。
+ */
+describe("canRetryPlainSend — plain fallback gate", () => {
+  const DM = "u0123456789abcdef0123456789abcdef";
+  const GROUP = "c0123456789abcdef0123456789abcdef";
+  const ROOM = "r0123456789abcdef0123456789abcdef";
+
+  const errWithCode = (message: string, code: number | string, reason?: string) =>
+    Object.assign(new Error(message), { data: { code, ...(reason ? { reason } : {}) } });
+
+  test("server instruction allows plain in DM and group (string code)", () => {
+    const err = errWithCode("send failed", "E2EE_RETRY_PLAIN");
+    expect(canRetryPlainSend(DM, err)).toBe(true);
+    expect(canRetryPlainSend(GROUP, err)).toBe(true);
+    expect(canRetryPlainSend(ROOM, err)).toBe(true);
+    expect(isRetryPlainError(new Error("member settings off"))).toBe(true);
+    expect(canRetryPlainSend(GROUP, new Error("member settings off"))).toBe(true);
+  });
+
+  test("numeric code 98 is E2EE_RETRY_PLAIN", () => {
+    const err = errWithCode("InternalError", 98);
+    expect(isRetryPlainError(err)).toBe(true);
+    expect(canRetryPlainSend(GROUP, err)).toBe(true);
+    expect(canRetryPlainSend(DM, err)).toBe(true);
+  });
+
+  test("Not support E2EE allows plain only for 1:1, never for group/room", () => {
+    const err = new Error("Not support E2EE");
+    expect(canRetryPlainSend(DM, err)).toBe(true);
+    expect(canRetryPlainSend(GROUP, err)).toBe(false);
+    expect(canRetryPlainSend(ROOM, err)).toBe(false);
+  });
+
+  test("other E2EE / transport errors never allow plain", () => {
+    for (const err of [
+      new Error("E2EE encrypt failed"),
+      new Error("BAD_DECRYPT"),
+      new Error("NoE2EEKey"),
+      new Error("request timeout"),
+      new Error("invalid sender key"),
+      errWithCode("InternalError", 83), // E2EE_UPDATE_SENDER_KEY: rotate, not plain
+      errWithCode("InternalError", 99), // E2EE_RECREATE_GROUP_KEY: recreate, not plain
+      errWithCode("InternalError", 5), // NOT_FOUND alone
+      errWithCode("InternalError", 12345), // unknown numeric code
+      "Not support E2EE (string, not Error) still counts for DM only",
+    ]) {
+      expect(canRetryPlainSend(GROUP, err)).toBe(false);
+    }
+    // 文字列エラーでも判定は同じ（protocolErrorText が String 化する）
+    expect(canRetryPlainSend(DM, "request timeout")).toBe(false);
+    expect(canRetryPlainSend(DM, new Error("E2EE encrypt failed"))).toBe(false);
+    expect(canRetryPlainSend(DM, errWithCode("InternalError", 83))).toBe(false);
+  });
+
+  test("numeric recovery codes map to their predicates", () => {
+    expect(isSenderKeyError(errWithCode("InternalError", 83))).toBe(true);
+    expect(isGroupKeyRecreateError(errWithCode("InternalError", 99))).toBe(true);
+    // 5 = NOT_FOUND は group key 文脈があるときだけ missing group key
+    expect(isMissingGroupKeyError(errWithCode("no group key", 5))).toBe(true);
+    expect(isMissingGroupKeyError(errWithCode("InternalError", 5, "groupSharedKey"))).toBe(true);
+    expect(isMissingGroupKeyError(errWithCode("InternalError", 5))).toBe(false);
+    // 文字列コードの従来判定も維持
+    expect(isSenderKeyError(errWithCode("x", "E2EE_UPDATE_SENDER_KEY"))).toBe(true);
+    expect(isGroupKeyRecreateError(errWithCode("x", "E2EE_RECREATE_GROUP_KEY"))).toBe(true);
+  });
+
+  test("markNoE2eePeer only pins plain where canRetryPlainSend allows (plus NoE2EEKey)", () => {
+    const cases: Array<[string, unknown, boolean]> = [
+      // [chatMid, error, pinned]
+      ["u-mark00000000000000000000000001", new Error("Not support E2EE"), true],
+      ["c-mark00000000000000000000000002", new Error("Not support E2EE"), false],
+      ["c-mark00000000000000000000000003", errWithCode("InternalError", 98), true],
+      ["c-mark00000000000000000000000004", new Error("NoE2EEKey"), true],
+      ["c-mark00000000000000000000000005", new Error("E2EE encrypt failed"), false],
+      ["u-mark00000000000000000000000006", new Error("request timeout"), false],
+    ];
+    for (const [chatMid, err, pinned] of cases) {
+      markNoE2eePeer("acct-plain-gate", chatMid, err);
+      expect(noE2eePeers.has(e2eeChatCacheKey("acct-plain-gate", chatMid))).toBe(pinned);
+    }
   });
 });
