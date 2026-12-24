@@ -1196,6 +1196,9 @@ async function sendStickerMessage(
         e2ee: true,
       });
     } catch (err) {
+      // 平文フォールバックはサーバー指示か1:1非対応時のみ（canRetryPlainSend）。
+      // それ以外は暗号化ポリシーを破るため投げ直す。
+      if (!canRetryPlainSend(chatMid, err)) throw err;
       const errMsg = err instanceof Error ? err.message : String(err);
       markNoE2eePeer(accountId, chatMid, err);
       log.warn({ accountId, chatMid, errMsg }, "e2ee sticker send failed, trying plain");
@@ -1311,7 +1314,9 @@ export async function sendLineEmoji(
         e2ee: true,
       });
     } catch (err) {
+      if (!canRetryPlainSend(chatMid, err)) throw err;
       const errMsg = err instanceof Error ? err.message : String(err);
+      markNoE2eePeer(accountId, chatMid, err);
       log.warn({ accountId, chatMid, errMsg }, "e2ee emoji send failed, trying plain");
       await client.base.talk.sendMessage({
         to: chatMid,
