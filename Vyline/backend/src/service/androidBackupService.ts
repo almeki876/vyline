@@ -13,8 +13,11 @@ import {
   type ChatDbRecords,
 } from "../storage/chatStore.js";
 import type { StoredChat, StoredMessage } from "../storage/chatStoreTypes.js";
+import { normalizeContentType } from "@vyline/types";
 import { writeMediaStorage } from "../storage/mediaStorage.js";
 import { getToken } from "../storage/tokenStore.js";
+import { pruneSessions } from "./backupSessions.js";
+import { compareStringIds } from "./compareStringIds.js";
 
 const log = childLogger("android-backup");
 
@@ -99,24 +102,6 @@ interface ExtractedAndroidZip {
 }
 
 const sessions = new Map<string, AndroidBackupSession>();
-const BACKUP_SESSION_TTL_MS = 6 * 60 * 60 * 1_000;
-const MAX_BACKUP_SESSIONS = 128;
-
-function pruneSessions(now = Date.now()): void {
-  for (const [id, session] of sessions) {
-    if (session.completedAt !== null && now - session.completedAt >= BACKUP_SESSION_TTL_MS) {
-      sessions.delete(id);
-    }
-  }
-  if (sessions.size <= MAX_BACKUP_SESSIONS) return;
-  const finished = [...sessions.values()]
-    .filter((session) => session.completedAt !== null)
-    .sort((left, right) => (left.completedAt ?? 0) - (right.completedAt ?? 0));
-  for (const session of finished) {
-    if (sessions.size <= MAX_BACKUP_SESSIONS) break;
-    sessions.delete(session.id);
-  }
-}
 
 interface AndroidBackupChunkUpload {
   id: string;
@@ -179,7 +164,7 @@ function queueRestore(
     total: 1,
     message: "復元処理を開始しています",
   };
-  pruneSessions();
+  pruneSessions(sessions);
   sessions.set(session.id, session);
   void runRestore(session, sourcePath, workDir);
   return session;
@@ -372,7 +357,7 @@ export function getAndroidBackupSession(
   accountId: string,
   id: string,
 ): AndroidBackupSession | null {
-  pruneSessions();
+  pruneSessions(sessions);
   const session = sessions.get(id);
   return session?.accountId === accountId ? session : null;
 }
@@ -782,7 +767,7 @@ export function parseAndroidDatabase(dbPath: string, selfMid: string): ParsedAnd
         !currentLatest ||
         mergedMessage.createdTime > currentLatest.createdTime ||
         (mergedMessage.createdTime === currentLatest.createdTime &&
-          compareId(mergedMessage.id, currentLatest.id) > 0) ||
+          compareStringIds(mergedMessage.id, currentLatest.id) > 0) ||
         currentLatest.id === mergedMessage.id
       ) {
         latestByChat.set(chatMid, mergedMessage);
@@ -1149,9 +1134,9 @@ function androidChatKind(chatMid: string, type: number): StoredChat["kind"] {
 function previewForStoredMessage(message: StoredMessage): string {
   const text = message.text?.trim();
   if (text) return text.slice(0, 120);
-  switch (message.contentType) {
+  switch (normalizeContentType(message.contentType)) {
     case "IMAGE":
-      return "画像";
+      return "写真";
     case "VIDEO":
       return "動画";
     case "AUDIO":
@@ -1161,23 +1146,19 @@ function previewForStoredMessage(message: StoredMessage): string {
     case "STICKER":
       return "スタンプ";
     case "UNSENT":
-      return "送信を取り消したメッセージ";
+      return "取り消し";
     case "CHATEVENT":
       return "チャットイベント";
     case "CALL":
       return "通話";
+    case "NONE":
+      return "(空メッセージ)";
+    case "E2EE_UNAVAILABLE":
+      return "メッセージを表示できません";
+    case "POSTNOTIFICATION":
+      return "通知";
     default:
       return message.contentType || "メッセージ";
-  }
-}
-
-function compareId(left: string, right: string): number {
-  try {
-    const a = BigInt(left);
-    const b = BigInt(right);
-    return a === b ? 0 : a < b ? -1 : 1;
-  } catch {
-    return left.localeCompare(right);
   }
 }
 

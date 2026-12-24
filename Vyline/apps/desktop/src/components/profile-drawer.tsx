@@ -492,7 +492,6 @@ export function ProfileDrawer({
                     glyph={streamerMode ? "•" : chat.avatar}
                     color={chat.color}
                     size={88}
-                    online={chat.online}
                     imageUrl={streamerMode ? undefined : chat.avatarUrl}
                     icon={!streamerMode && chat.isSelf ? <IconMemo size={44} /> : undefined}
                   />
@@ -550,7 +549,7 @@ export function ProfileDrawer({
                     </span>
                   )}
                   {!streamerMode && (
-                    <p className="mt-1 font-mono text-[0.65rem] break-all text-[var(--vy-text-dim)] select-all">
+                    <p className="mt-1 font-mono text-[11px] break-all text-[var(--vy-text-dim)] select-all">
                       {chat.id}
                     </p>
                   )}

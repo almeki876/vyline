@@ -32,6 +32,8 @@ import type {
   AccountSettings,
 } from "@vyline/types";
 
+import { downloadBlob } from "../utils/clipboard.js";
+
 export interface Announcement {
   announcementSeq: string;
   text: string;
@@ -130,6 +132,28 @@ function authHeaders(): Record<string, string> {
   if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
   if (installationId) headers["X-Vyline-Installation-Id"] = installationId;
   return headers;
+}
+
+/**
+ * EventSource はブラウザからカスタムヘッダを送れないため、events/stream 接続向けに
+ * サブデバイス認証を専用 cookie へ写す。query param はプロキシのアクセスログに残るため使わない。
+ * backend は events/stream パスに限ってこの cookie をヘッダ相当として受け付ける。
+ */
+export function ensureSubdeviceAuthCookies(): void {
+  if (typeof document === "undefined") return;
+  const sessionToken =
+    typeof localStorage !== "undefined" ? localStorage.getItem("vyline:subdevice-session") : null;
+  const installationId = getSubdeviceInstallationId();
+  // Path はイベントストリームが実際に使う API 面に絞る。cookie はポートをまたぐため、
+  // 同一ホストの他サービスへ漏れる面を最小化する。LAN は平文 HTTP のため Secure は付けられない
+  // （付けるとブラウザが cookie を拒否する）。
+  const write = (name: string, value: string | null) => {
+    document.cookie = value
+      ? `${name}=${encodeURIComponent(value)}; path=/api/line/; SameSite=Lax`
+      : `${name}=; path=/api/line/; Max-Age=0`;
+  };
+  write("vyline-sd-token", sessionToken);
+  write("vyline-sd-installation", installationId);
 }
 
 async function request<T>(
@@ -600,6 +624,7 @@ export const api = {
         ok: boolean;
         stale?: boolean;
         roomId: string;
+        mySquareMemberMid?: string | null;
         messages: Array<{
           message?: {
             id: string;
@@ -797,12 +822,7 @@ export const api = {
       const disposition = res.headers.get("Content-Disposition") ?? "";
       const match = /filename="([^"]+)"/.exec(disposition);
       const filename = match?.[1] ?? `vyline-export.${format}`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, filename);
     },
 
     sendMessage: (
@@ -1098,7 +1118,7 @@ export const api = {
         error?: string;
       }>("GET", `/line/${accountId}/vyline/cache`),
 
-    getVylineStorageInfo: (accountId: string) =>
+    getVylineStorageInfo: () =>
       request<{
         ok: boolean;
         driveLetter?: string;
@@ -1117,7 +1137,7 @@ export const api = {
           file: number;
         };
         error?: string;
-      }>("GET", `/line/${accountId}/vyline/storage`),
+      }>("GET", "/line/vyline/storage"),
 
     clearCache: (accountId: string) =>
       request<{ ok: boolean; removed?: number; error?: string }>(
@@ -1125,16 +1145,16 @@ export const api = {
         `/line/${accountId}/vyline/cache`,
       ),
 
-    clearCdnCache: (accountId: string) =>
+    clearCdnCache: () =>
       request<{ ok: boolean; removed?: number; error?: string }>(
         "DELETE",
-        `/line/${accountId}/vyline/cache/cdn`,
+        "/line/vyline/cache/cdn",
       ),
 
-    clearIconCache: (accountId: string) =>
+    clearIconCache: () =>
       request<{ ok: boolean; removed?: number; error?: string }>(
         "DELETE",
-        `/line/${accountId}/vyline/cache/icons`,
+        "/line/vyline/cache/icons",
       ),
 
     clearSavedMedia: (accountId: string) =>

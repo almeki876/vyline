@@ -24,13 +24,13 @@ Windows 11 / Bun 1.4.0 / Vite 6.4.2 で測定。
 Vite 単体では 9.5 秒を再現しなかった一方、アプリ起動ロジックには実際の重複処理が見つかった。
 保存済みセッションがある場合、session restore・cache warm・履歴 index が重複し、LINE RPC / CPU / disk I/O を起動直後に不要に増やす構造だった。
 
-ログイン済み状態で最適化後の `/auth/accounts` 完了までを 3 回測定した結果は 878.9 / 916.8 / 991.7 ms、平均約 0.93 秒。backend health-ready は約 0.41〜0.54 秒だった。
+ログイン済み状態で最適化後の `/api/auth/accounts` 完了までを 3 回測定した結果は 878.9 / 916.8 / 991.7 ms、平均約 0.93 秒。backend health-ready は約 0.41〜0.54 秒だった。
 
 ## 現在採用している最適化
 
 ### 1. session restore の所有者を backend に一本化する
 
-起動時の保存済みセッション復元は backend の `restoreAllSessions()` だけが担当する。frontend の `refreshAccounts()` は `/auth/accounts` から復元完了後の状態を読むだけで、追加の `/auth/restore` を自動実行しない。
+起動時の保存済みセッション復元は backend の `restoreAllSessions()` だけが担当する。frontend の `refreshAccounts()` は `/api/auth/accounts` から復元完了後の状態を読むだけで、追加の `/api/auth/restore` を自動実行しない。
 
 さらに `loginWithToken()` は account ごとの in-flight Promise を共有する。同じ account に restore 要求が同時到着しても LINE session の生成は 1 回だけ行う。
 
@@ -130,3 +130,23 @@ profiler 自体にオーバーヘッドがあるため通常開発では有効�
 基本方針は「1 account = 1 restore」「restore = session 復元だけ」「重い履歴 index は明示実行」。
 
 今後は起動時に発生する LINE RPC 数、disk I/O、timer、cache warm、store hydrate を先に数え、同じデータを複数レイヤーで取り直していないかを優先して確認する。
+
+## アプリ内起動フェーズ計測
+
+`src/main.tsx` が起動フェーズごとに Performance API のマークを残す（挙動は変えない計測のみ）。
+
+| マーク | 意味 |
+| --- | --- |
+| `vyline:boot` | main.tsx の評価開始 |
+| `vyline:stores-rehydrated` | zustand persist の rehydrate 完了 |
+| `vyline:i18n-ready` | i18n 初期化完了 |
+| `vyline:hydrated` | 同意・非表示チャット等の hydration 完了 |
+| `vyline:first-frame` | 初回描画の直後フレーム |
+
+確認方法は3通り。
+
+- コンソールに `[vyline] startup perf (ms)` としてフェーズ間の内訳と合計が出る
+- `window.__vylineStartupPerf` に `{ marks, phases, totalMs }` が残る
+- DevTools の Performance パネルで `vyline:` マークを直接見る
+
+最適化はこの内訳で支配的なフェーズを特定してから行い、変更前後で同じ条件で比較する。

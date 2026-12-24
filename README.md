@@ -32,7 +32,7 @@
 > VylineはLINE株式会社およびLY Corporationとは関係のない非公式クライアントです。利用規約やアカウント、データに関するリスクを理解したうえで使用してください。[プライバシーとデータ](docs/user-guide/privacy-and-data.md)
 
 > [!NOTE]
-> **v1.2.7を現在の安定版・開発の基準点とします。** Desktop履歴取り込みの診断と画面内エラー表示を改善し、macOS配布版の署名検証を修正しました。[リリース](https://github.com/almeki876/vyline/releases/tag/v1.2.7) · [変更履歴](CHANGELOG.md)
+> **v1.2.7を現在の安定版・開発の基準点とします。** Desktop履歴取り込みの診断と画面内エラー表示を改善し、macOS配布版の署名検証を修正しました。オープンチャットは現在サポート対象外です。[リリース](https://github.com/almeki876/vyline/releases/tag/v1.2.7) · [変更履歴](CHANGELOG.md)
 
 ## Vylineについて
 
@@ -94,6 +94,20 @@ Vylineのロゴ・アイコンを制作してくださった [@yuz-mc](https://g
 ## ライセンス
 
 ソフトウェア本体はMIT（[LICENSE](LICENSE)）、ロゴ・アイコン素材は別途CC BY 4.0（[`logo/LICENCE`](logo/LICENCE)）です。
+
+## デプロイ
+
+PaaS へはリポジトリ同梱のプリセットでデプロイできます。
+
+<p align="center">
+  <a href="docs/deployment/paas.md#flyio推奨"><img alt="Deploy to Fly.io" src="https://img.shields.io/badge/Deploy-Fly.io-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
+  <a href="docs/deployment/paas.md#render"><img alt="Deploy to Render" src="https://img.shields.io/badge/Deploy-Render-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
+  <a href="docs/deployment/paas.md#railway"><img alt="Deploy on Railway" src="https://img.shields.io/badge/Deploy-Railway-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
+  <a href="Vyline/cloudflare/README.md"><img alt="Deploy to Cloudflare" src="https://img.shields.io/badge/Deploy-Cloudflare-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
+</p>
+
+> [!WARNING]
+> バックエンドを公開 URL にそのまま晒してはいけません。各プリセットの前提とセキュリティ要件は [PaaS へのデプロイ](docs/deployment/paas.md) を参照してください。
 
 ## Thanks
 

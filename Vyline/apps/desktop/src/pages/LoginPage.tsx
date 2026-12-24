@@ -94,11 +94,11 @@ export function LoginPage() {
     }
   }, [pendingLoginAccountId]);
 
-  const goHome = useCallback(
+  const goLanding = useCallback(
     async (loggedInAccountId: string) => {
       await onLoginSuccess(loggedInAccountId);
       const showNote = useStore.getState().showUpdateNote;
-      setScreen(showNote ? "home" : "chat");
+      setScreen(showNote ? "hub" : "chat");
       navigate("/");
     },
     [onLoginSuccess, setScreen, navigate],
@@ -135,7 +135,7 @@ export function LoginPage() {
   useEffect(() => {
     if (initialized && accounts.length > 0 && loginMode === "auto") {
       const showNote = useStore.getState().showUpdateNote;
-      setScreen(showNote ? "home" : "chat");
+      setScreen(showNote ? "hub" : "chat");
       navigate("/", { replace: true });
     }
   }, [initialized, accounts.length, loginMode, setScreen, navigate]);
@@ -157,7 +157,7 @@ export function LoginPage() {
       await refreshSessions();
       return;
     }
-    await goHome(id);
+    await goLanding(id);
   };
 
   const prepareReauth = (id: string) => {
@@ -186,7 +186,7 @@ export function LoginPage() {
       return;
     }
     setEmailMsg("PIN が表示されたら、LINE 端末側に入力してください。");
-    // 他のログイン方式のポーリングを止めて二重 goHome を防ぐ
+    // 他のログイン方式のポーリングを止めて二重 goLanding を防ぐ
     if (pollRef.current) clearInterval(pollRef.current);
     if (emailPollRef.current) clearInterval(emailPollRef.current);
     emailPollInFlight.current = false;
@@ -206,7 +206,7 @@ export function LoginPage() {
         if (polled.status === "completed") {
           setEmailStatus("completed");
           if (emailPollRef.current) clearInterval(emailPollRef.current);
-          await goHome(accountId);
+          await goLanding(accountId);
         }
       } finally {
         emailPollInFlight.current = false;
@@ -227,7 +227,7 @@ export function LoginPage() {
     }
     setTokenStatus("completed");
     setTokenMsg("ログイン完了 — セッションを保存しました");
-    await goHome(tokenAccountId);
+    await goLanding(tokenAccountId);
   };
 
   const handleSubdeviceConnect = async (e: FormEvent<HTMLFormElement>) => {
@@ -270,7 +270,7 @@ export function LoginPage() {
     setQrExpired(false);
     setPincode(null);
     setQrStatus("waiting");
-    // 他のログイン方式のポーリングを止めて二重 goHome を防ぐ
+    // 他のログイン方式のポーリングを止めて二重 goLanding を防ぐ
     if (emailPollRef.current) clearInterval(emailPollRef.current);
     if (pollRef.current) clearInterval(pollRef.current);
     qrPollInFlight.current = false;
@@ -299,13 +299,13 @@ export function LoginPage() {
         if (res.status === "completed") {
           setQrStatus("completed");
           if (pollRef.current) clearInterval(pollRef.current);
-          await goHome(qrAccountId);
+          await goLanding(qrAccountId);
         }
       } finally {
         qrPollInFlight.current = false;
       }
     }, 1500);
-  }, [qrAccountId, loginQrStart, goHome]);
+  }, [qrAccountId, loginQrStart, goLanding]);
 
   useEffect(() => {
     return () => {
@@ -377,14 +377,14 @@ export function LoginPage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">{name}</p>
-                        <p className="truncate text-[0.7rem] text-[var(--vy-text-dim)]">
+                        <p className="truncate text-[11px] text-[var(--vy-text-dim)]">
                           {s.accountId}
                           {s.savedAt ? ` · ${formatSavedAt(s.savedAt)}` : ""}
                           {s.active ? " · 接続中" : ""}
                           {s.reauthRequired ? " · 再認証が必要" : ""}
                         </p>
                         {s.reauthRequired && (
-                          <p className="mt-1 text-[0.68rem] leading-relaxed text-amber-400">
+                          <p className="mt-1 text-[11px] leading-relaxed text-amber-400">
                             {uiText("履歴・E2EE鍵・設定を残したまま再認証できます")}{" "}
                           </p>
                         )}
@@ -418,7 +418,7 @@ export function LoginPage() {
               <ActionFeedback error={sessionError} />
               <div className="my-5 flex items-center gap-3">
                 <span className="h-px flex-1 bg-[var(--vy-border)]" />
-                <span className="text-[0.7rem] text-[var(--vy-text-dim)]">
+                <span className="text-[11px] text-[var(--vy-text-dim)]">
                   {uiText("または新規ログイン")}
                 </span>
                 <span className="h-px flex-1 bg-[var(--vy-border)]" />
@@ -493,7 +493,7 @@ export function LoginPage() {
               >
                 {loading ? "ログイン中..." : "ログイン"}
               </button>
-              <p className="text-center text-[0.7rem] text-[var(--vy-text-dim)]">
+              <p className="text-center text-[11px] text-[var(--vy-text-dim)]">
                 {uiText("ログイン成功後、セッションは自動で保存されます")}{" "}
               </p>
               {emailStatus === "pending" && emailPincode && <PinBox code={emailPincode} />}
@@ -558,7 +558,7 @@ export function LoginPage() {
                   {uiText("ログイン完了 — セッションを保存しました")}{" "}
                 </p>
               )}
-              <p className="text-center text-[0.7rem] text-[var(--vy-text-dim)]">
+              <p className="text-center text-[11px] text-[var(--vy-text-dim)]">
                 {uiText("ログイン成功後、セッションは自動で保存されます")}{" "}
               </p>
             </div>
@@ -592,7 +592,7 @@ export function LoginPage() {
               >
                 {loading ? "ログイン中..." : "ログイン"}
               </button>
-              <p className="text-center text-[0.7rem] text-[var(--vy-text-dim)]">
+              <p className="text-center text-[11px] text-[var(--vy-text-dim)]">
                 {uiText("ログイン成功後、セッションは自動で保存されます")}{" "}
               </p>
               {tokenError && (
@@ -678,7 +678,7 @@ function PinBox({ code }: { code: string }) {
   return (
     <div className="w-full rounded-xl border border-yellow-500/50 bg-yellow-500/15 px-4 py-3 text-center">
       <p className="text-xs text-yellow-200 mb-1">{uiText("LINE 端末にこの PIN を入力")}</p>
-      <p className="text-3xl font-bold tracking-[0.3em] text-yellow-100">{code}</p>
+      <p className="text-3xl font-bold tabular-nums tracking-[0.2em] text-yellow-100">{code}</p>
     </div>
   );
 }

@@ -68,9 +68,9 @@ export function SettingsRow({
   return (
     <div className={cn("vy-settings-row", className)}>
       <div className="min-w-0">
-        <div className="text-sm font-medium text-[var(--vy-text)]">{title}</div>
+        <div className="text-[15px] font-medium text-[var(--vy-text)]">{title}</div>
         {description && (
-          <div className="mt-0.5 text-xs leading-relaxed text-[var(--vy-text-dim)]">
+          <div className="mt-1 text-[13px] leading-normal text-[var(--vy-text-dim)]">
             {description}
           </div>
         )}
@@ -116,7 +116,6 @@ export function Avatar({
   glyph,
   color,
   size = 44,
-  online,
   ring,
   imageUrl,
   icon,
@@ -124,7 +123,6 @@ export function Avatar({
   glyph: string;
   color: string;
   size?: number;
-  online?: boolean;
   ring?: boolean;
   imageUrl?: string;
   /** 文字の代わりに表示するアイコン（Keepメモ など） */
@@ -153,24 +151,13 @@ export function Avatar({
           style={{
             width: size,
             height: size,
-            background: `linear-gradient(145deg, ${color}, color-mix(in oklab, ${color} 55%, #000))`,
-            fontSize: size * 0.5,
+            background: `linear-gradient(145deg, ${color}, color-mix(in oklab, ${color} 68%, #000))`,
+            fontSize: size * 0.42,
           }}
           aria-hidden
         >
           {icon ?? glyph}
         </span>
-      )}
-      {online && (
-        <span
-          className="absolute right-0 bottom-0 rounded-full border-2"
-          style={{
-            width: size * 0.28,
-            height: size * 0.28,
-            background: "#3fd07d",
-            borderColor: "var(--vy-surface)",
-          }}
-        />
       )}
     </span>
   );

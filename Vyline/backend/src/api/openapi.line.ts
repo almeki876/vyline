@@ -1,5 +1,7 @@
 /**
- * api/openapi.line.ts — BFF (/line) 内部 API の OpenAPI 3.1 仕様
+ * api/openapi.line.ts — BFF (/api/line) 内部 API の OpenAPI 3.1 仕様
+ *
+ * 通話 WebSocket だけは例外で、Hono の外で素の /line/{accountId}/call/ws を受ける。
  *
  * Swagger UI は GET /docs および /swagger で提供される。
  * 公開 REST API (/v1) の仕様は openapi.yaml を参照（/openapi/v1.yaml で提供）。
@@ -107,7 +109,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     { op: "healthz", summary: "ヘルスチェック", tags: ["session"], responses: { "200": okRes() } },
   ],
   [
-    "/auth/accounts",
+    "/api/auth/accounts",
     "get",
     {
       op: "listAccounts",
@@ -117,7 +119,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getProfile",
+    "/api/line/{accountId}/getProfile",
     "get",
     {
       op: "getProfile",
@@ -132,7 +134,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/updateProfileAttributes",
+    "/api/line/{accountId}/updateProfileAttributes",
     "patch",
     {
       op: "updateProfileAttributes",
@@ -150,7 +152,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/profile/image",
+    "/api/line/{accountId}/profile/image",
     "post",
     {
       op: "updateProfileImage",
@@ -163,7 +165,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/profile/background",
+    "/api/line/{accountId}/profile/background",
     "post",
     {
       op: "updateProfileBackground",
@@ -175,7 +177,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/bootstrap",
+    "/api/line/{accountId}/bootstrap",
     "get",
     {
       op: "bootstrap",
@@ -187,7 +189,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/fetchOperations",
+    "/api/line/{accountId}/fetchOperations",
     "get",
     {
       op: "fetchOperations",
@@ -198,10 +200,27 @@ const routes: Array<[string, Method, OpSpec]> = [
       responses: { "200": jsonRes("イベント配列") },
     },
   ],
+  [
+    "/api/line/{accountId}/events/stream",
+    "get",
+    {
+      op: "eventsStream",
+      summary: "イベント新着の SSE push 通知（seq のみ。本文は fetchOperations で取得）",
+      description: "Vyline 拡張。イベントの定期ポーリングを置き換える text/event-stream",
+      tags: ["session"],
+      params: [acc],
+      responses: {
+        "200": {
+          description: "SSE ストリーム（hello / events / heartbeat frame。data は { seq }）",
+          content: { "text/event-stream": { schema: { type: "string" } } },
+        },
+      },
+    },
+  ],
 
   // ── chats ───────────────────────────────────────────────
   [
-    "/line/{accountId}/getMessageBoxes",
+    "/api/line/{accountId}/getMessageBoxes",
     "get",
     {
       op: "getMessageBoxes",
@@ -213,7 +232,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/chat-locks",
+    "/api/line/{accountId}/chat-locks",
     "get",
     {
       op: "getChatLocks",
@@ -225,7 +244,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/chat-locks/{chatMid}",
+    "/api/line/{accountId}/chat-locks/{chatMid}",
     "put",
     {
       op: "setChatLock",
@@ -244,7 +263,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/chatdb/rebuild",
+    "/api/line/{accountId}/chatdb/rebuild",
     "post",
     {
       op: "rebuildChatDatabase",
@@ -256,7 +275,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/createChat",
+    "/api/line/{accountId}/createChat",
     "post",
     {
       op: "createChat",
@@ -277,7 +296,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getChatMembers/{chatMid}",
+    "/api/line/{accountId}/getChatMembers/{chatMid}",
     "get",
     {
       op: "getChatMembers",
@@ -288,7 +307,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/inviteIntoChat/{chatMid}",
+    "/api/line/{accountId}/inviteIntoChat/{chatMid}",
     "post",
     {
       op: "inviteIntoChat",
@@ -303,7 +322,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/chats/{chatMid}",
+    "/api/line/{accountId}/chats/{chatMid}",
     "patch",
     {
       op: "updateChat",
@@ -319,7 +338,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/chats/{chatMid}/leave",
+    "/api/line/{accountId}/chats/{chatMid}/leave",
     "post",
     {
       op: "leaveChat",
@@ -331,7 +350,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/chats/{chatMid}/picture",
+    "/api/line/{accountId}/chats/{chatMid}/picture",
     "post",
     {
       op: "updateChatPicture",
@@ -344,7 +363,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/export/{chatMid}",
+    "/api/line/{accountId}/export/{chatMid}",
     "get",
     {
       op: "exportChat",
@@ -358,7 +377,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── messages ────────────────────────────────────────────
   [
-    "/line/{accountId}/getPreviousMessagesV2WithRequest/{chatMid}",
+    "/api/line/{accountId}/getPreviousMessagesV2WithRequest/{chatMid}",
     "get",
     {
       op: "getPreviousMessagesV2WithRequest",
@@ -394,7 +413,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/messages/{chatMid}/search",
+    "/api/line/{accountId}/messages/{chatMid}/search",
     "get",
     {
       op: "searchMessages",
@@ -411,7 +430,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/messages/{chatMid}/{messageId}",
+    "/api/line/{accountId}/messages/{chatMid}/{messageId}",
     "delete",
     {
       op: "deleteRevokedMessage",
@@ -427,7 +446,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/link-preview",
+    "/api/line/{accountId}/link-preview",
     "post",
     {
       op: "getLinkPreview",
@@ -440,7 +459,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/link-preview/image/{imageId}",
+    "/api/line/{accountId}/link-preview/image/{imageId}",
     "get",
     {
       op: "getLinkPreviewImage",
@@ -452,7 +471,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getMessageDelta/{chatMid}",
+    "/api/line/{accountId}/getMessageDelta/{chatMid}",
     "get",
     {
       op: "getMessageDelta",
@@ -464,7 +483,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getMessageHistory/{chatMid}/{messageId}",
+    "/api/line/{accountId}/getMessageHistory/{chatMid}/{messageId}",
     "get",
     {
       op: "getMessageHistory",
@@ -476,7 +495,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/sendMessage",
+    "/api/line/{accountId}/sendMessage",
     "post",
     {
       op: "sendMessage",
@@ -494,7 +513,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/edit",
+    "/api/line/{accountId}/edit",
     "post",
     {
       op: "editMessage",
@@ -511,7 +530,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getEditNotice/{chatMid}",
+    "/api/line/{accountId}/getEditNotice/{chatMid}",
     "get",
     {
       op: "getEditNotice",
@@ -523,7 +542,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/unsendMessage",
+    "/api/line/{accountId}/unsendMessage",
     "post",
     {
       op: "unsendMessage",
@@ -536,7 +555,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/sendChatChecked",
+    "/api/line/{accountId}/sendChatChecked",
     "post",
     {
       op: "sendChatChecked",
@@ -552,7 +571,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/read-batch",
+    "/api/line/{accountId}/read-batch",
     "post",
     {
       op: "markChatsReadBatch",
@@ -583,7 +602,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/read-all",
+    "/api/line/{accountId}/read-all",
     "post",
     {
       op: "markAllChatsRead",
@@ -606,7 +625,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getMessageReadRange/{chatMid}",
+    "/api/line/{accountId}/getMessageReadRange/{chatMid}",
     "get",
     {
       op: "getMessageReadRange",
@@ -618,7 +637,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/messages/{messageId}/react",
+    "/api/line/{accountId}/messages/{messageId}/react",
     "post",
     {
       op: "reactToMessage",
@@ -636,7 +655,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/index",
+    "/api/line/{accountId}/index",
     "post",
     {
       op: "reindexMessages",
@@ -650,7 +669,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── media ───────────────────────────────────────────────
   [
-    "/line/{accountId}/media/{chatMid}/{messageId}",
+    "/api/line/{accountId}/media/{chatMid}/{messageId}",
     "get",
     {
       op: "downloadMediaByE2EE",
@@ -674,7 +693,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/send-media",
+    "/api/line/{accountId}/send-media",
     "post",
     {
       op: "sendMedia",
@@ -697,7 +716,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/send-media-batch",
+    "/api/line/{accountId}/send-media-batch",
     "post",
     {
       op: "sendMediaBatch",
@@ -739,7 +758,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── stickers ────────────────────────────────────────────
   [
-    "/line/{accountId}/stickers",
+    "/api/line/{accountId}/stickers",
     "get",
     {
       op: "getOwnedStickers",
@@ -750,7 +769,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/send-sticker",
+    "/api/line/{accountId}/send-sticker",
     "post",
     {
       op: "sendSticker",
@@ -767,7 +786,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/send-emoji",
+    "/api/line/{accountId}/send-emoji",
     "post",
     {
       op: "sendEmoji",
@@ -784,7 +803,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/canCreateCombinationSticker",
+    "/api/line/{accountId}/canCreateCombinationSticker",
     "post",
     {
       op: "canCreateCombinationSticker",
@@ -795,7 +814,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/isStickerAvailableForCombinationSticker",
+    "/api/line/{accountId}/isStickerAvailableForCombinationSticker",
     "post",
     {
       op: "isStickerAvailableForCombinationSticker",
@@ -806,7 +825,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/createCombinationSticker",
+    "/api/line/{accountId}/createCombinationSticker",
     "post",
     {
       op: "createCombinationSticker",
@@ -818,7 +837,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/send-combination-sticker",
+    "/api/line/{accountId}/send-combination-sticker",
     "post",
     {
       op: "sendCombinationSticker",
@@ -847,7 +866,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── contacts ────────────────────────────────────────────
   [
-    "/line/{accountId}/getContact/{targetMid}",
+    "/api/line/{accountId}/getContact/{targetMid}",
     "get",
     {
       op: "getContact",
@@ -859,7 +878,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/contacts/{mid}/add",
+    "/api/line/{accountId}/contacts/{mid}/add",
     "post",
     {
       op: "addFriendByMid",
@@ -872,7 +891,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/updateContactSetting/{mid}",
+    "/api/line/{accountId}/updateContactSetting/{mid}",
     "patch",
     {
       op: "updateContactSetting",
@@ -888,7 +907,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getCommonGroupIds/{targetMid}",
+    "/api/line/{accountId}/getCommonGroupIds/{targetMid}",
     "get",
     {
       op: "getCommonGroupIds",
@@ -900,7 +919,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/blockContact/{mid}",
+    "/api/line/{accountId}/blockContact/{mid}",
     "post",
     {
       op: "blockContact",
@@ -916,7 +935,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/unblockContact/{mid}",
+    "/api/line/{accountId}/unblockContact/{mid}",
     "delete",
     {
       op: "unblockContact",
@@ -932,7 +951,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/getBlockedContactIds",
+    "/api/line/{accountId}/getBlockedContactIds",
     "get",
     {
       op: "getBlockedContactIds",
@@ -947,7 +966,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/block-verification",
+    "/api/line/{accountId}/block-verification",
     "post",
     {
       op: "verifyFriendBlockStatus",
@@ -966,7 +985,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── notes ───────────────────────────────────────────────
   [
-    "/line/{accountId}/notes",
+    "/api/line/{accountId}/notes",
     "get",
     {
       op: "getNotes",
@@ -977,7 +996,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/updates",
+    "/api/line/{accountId}/notes/updates",
     "post",
     {
       op: "getGroupHomeUpdates",
@@ -989,7 +1008,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes",
+    "/api/line/{accountId}/notes",
     "post",
     {
       op: "createNote",
@@ -1011,7 +1030,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}",
+    "/api/line/{accountId}/notes/{postId}",
     "get",
     {
       op: "getNoteDetail",
@@ -1022,7 +1041,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}",
+    "/api/line/{accountId}/notes/{postId}",
     "patch",
     {
       op: "updateNote",
@@ -1042,7 +1061,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}",
+    "/api/line/{accountId}/notes/{postId}",
     "delete",
     {
       op: "deleteNote",
@@ -1053,7 +1072,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}/like",
+    "/api/line/{accountId}/notes/{postId}/like",
     "post",
     {
       op: "likeNote",
@@ -1068,7 +1087,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}/like",
+    "/api/line/{accountId}/notes/{postId}/like",
     "delete",
     {
       op: "unlikeNote",
@@ -1079,7 +1098,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}/like",
+    "/api/line/{accountId}/notes/{postId}/like",
     "get",
     {
       op: "getNoteLike",
@@ -1090,7 +1109,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}/likes",
+    "/api/line/{accountId}/notes/{postId}/likes",
     "get",
     {
       op: "listNoteLikes",
@@ -1101,7 +1120,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}/comments",
+    "/api/line/{accountId}/notes/{postId}/comments",
     "post",
     {
       op: "commentNote",
@@ -1117,7 +1136,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/media/{type}",
+    "/api/line/{accountId}/notes/media/{type}",
     "post",
     {
       op: "uploadNoteMedia",
@@ -1132,7 +1151,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/comment-image",
+    "/api/line/{accountId}/notes/comment-image",
     "post",
     {
       op: "uploadNoteCommentImage",
@@ -1149,7 +1168,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── albums ──────────────────────────────────────────────
   [
-    "/line/{accountId}/albums",
+    "/api/line/{accountId}/albums",
     "get",
     {
       op: "listAlbums",
@@ -1166,7 +1185,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/preview",
+    "/api/line/{accountId}/albums/preview",
     "get",
     {
       op: "previewAlbums",
@@ -1183,7 +1202,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums",
+    "/api/line/{accountId}/albums",
     "post",
     {
       op: "createAlbum",
@@ -1199,7 +1218,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}",
+    "/api/line/{accountId}/albums/{albumId}",
     "patch",
     {
       op: "updateAlbum",
@@ -1214,7 +1233,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}",
+    "/api/line/{accountId}/albums/{albumId}",
     "delete",
     {
       op: "deleteAlbum",
@@ -1229,7 +1248,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}/share",
+    "/api/line/{accountId}/albums/{albumId}/share",
     "post",
     {
       op: "shareAlbum",
@@ -1241,7 +1260,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}/media",
+    "/api/line/{accountId}/albums/{albumId}/media",
     "post",
     {
       op: "uploadAlbumMedia",
@@ -1260,7 +1279,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}/photos",
+    "/api/line/{accountId}/albums/{albumId}/photos",
     "post",
     {
       op: "addAlbumPhotos",
@@ -1275,7 +1294,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}/photos",
+    "/api/line/{accountId}/albums/{albumId}/photos",
     "delete",
     {
       op: "deleteAlbumPhotos",
@@ -1290,7 +1309,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}/photos",
+    "/api/line/{accountId}/albums/{albumId}/photos",
     "get",
     {
       op: "listAlbumPhotos",
@@ -1311,7 +1330,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/albums/{albumId}/media/{oid}",
+    "/api/line/{accountId}/albums/{albumId}/media/{oid}",
     "get",
     {
       op: "downloadAlbumMedia",
@@ -1328,7 +1347,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/notes/{postId}/share",
+    "/api/line/{accountId}/notes/{postId}/share",
     "post",
     {
       op: "shareNote",
@@ -1342,7 +1361,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── polls ───────────────────────────────────────────────
   [
-    "/line/{accountId}/poll/create",
+    "/api/line/{accountId}/poll/create",
     "post",
     {
       op: "createPoll",
@@ -1360,7 +1379,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/{questionId}/vote",
+    "/api/line/{accountId}/poll/{questionId}/vote",
     "post",
     {
       op: "votePoll",
@@ -1375,7 +1394,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/{questionId}/{chatMid}",
+    "/api/line/{accountId}/poll/{questionId}/{chatMid}",
     "get",
     {
       op: "getPoll",
@@ -1387,7 +1406,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/list/{chatMid}",
+    "/api/line/{accountId}/poll/list/{chatMid}",
     "get",
     {
       op: "getPollList",
@@ -1398,7 +1417,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/{questionId}/close/{chatMid}",
+    "/api/line/{accountId}/poll/{questionId}/close/{chatMid}",
     "get",
     {
       op: "closePoll",
@@ -1409,7 +1428,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/{questionId}/remove/{chatMid}",
+    "/api/line/{accountId}/poll/{questionId}/remove/{chatMid}",
     "get",
     {
       op: "removePoll",
@@ -1420,7 +1439,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/{questionId}/announce",
+    "/api/line/{accountId}/poll/{questionId}/announce",
     "post",
     {
       op: "announcePoll",
@@ -1431,7 +1450,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/poll/{questionId}/remind",
+    "/api/line/{accountId}/poll/{questionId}/remind",
     "post",
     {
       op: "remindPoll",
@@ -1444,7 +1463,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── schedule ────────────────────────────────────────────
   [
-    "/line/{accountId}/schedule/events",
+    "/api/line/{accountId}/schedule/events",
     "post",
     {
       op: "createScheduleEvent",
@@ -1456,7 +1475,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/schedule/events/{eventId}/answer",
+    "/api/line/{accountId}/schedule/events/{eventId}/answer",
     "post",
     {
       op: "answerScheduleEvent",
@@ -1467,7 +1486,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/schedule/events/{eventId}/share",
+    "/api/line/{accountId}/schedule/events/{eventId}/share",
     "post",
     {
       op: "shareScheduleEvent",
@@ -1478,7 +1497,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/schedule/events/{eventId}/{chatMid}",
+    "/api/line/{accountId}/schedule/events/{eventId}/{chatMid}",
     "get",
     {
       op: "getScheduleEvent",
@@ -1489,7 +1508,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/schedule/groups/{chatMid}",
+    "/api/line/{accountId}/schedule/groups/{chatMid}",
     "get",
     {
       op: "getGroupScheduleEvents",
@@ -1500,7 +1519,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/schedule/group/{chatMid}",
+    "/api/line/{accountId}/schedule/group/{chatMid}",
     "get",
     {
       op: "getScheduleGroup",
@@ -1515,7 +1534,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/schedule/friends/{chatMid}",
+    "/api/line/{accountId}/schedule/friends/{chatMid}",
     "get",
     {
       op: "getFriendScheduleEvents",
@@ -1528,7 +1547,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── announcements ───────────────────────────────────────
   [
-    "/line/{accountId}/getChatRoomAnnouncements/{chatMid}",
+    "/api/line/{accountId}/getChatRoomAnnouncements/{chatMid}",
     "get",
     {
       op: "getChatRoomAnnouncements",
@@ -1540,7 +1559,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/createChatRoomAnnouncement",
+    "/api/line/{accountId}/createChatRoomAnnouncement",
     "post",
     {
       op: "createChatRoomAnnouncement",
@@ -1557,7 +1576,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/removeChatRoomAnnouncement/{chatMid}/{seq}",
+    "/api/line/{accountId}/removeChatRoomAnnouncement/{chatMid}/{seq}",
     "delete",
     {
       op: "removeChatRoomAnnouncement",
@@ -1571,7 +1590,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── calls ───────────────────────────────────────────────
   [
-    "/line/{accountId}/call/start",
+    "/api/line/{accountId}/call/start",
     "post",
     {
       op: "startCall",
@@ -1587,7 +1606,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/call",
+    "/api/line/{accountId}/call",
     "post",
     {
       op: "acquireCallRouteLegacy",
@@ -1611,7 +1630,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/call/end",
+    "/api/line/{accountId}/call/end",
     "post",
     {
       op: "endCall",
@@ -1622,7 +1641,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/call/status",
+    "/api/line/{accountId}/call/status",
     "get",
     {
       op: "getCallStatus",
@@ -1634,7 +1653,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/call/active",
+    "/api/line/{accountId}/call/active",
     "get",
     {
       op: "getActiveCall",
@@ -1646,7 +1665,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/call/group-status",
+    "/api/line/{accountId}/call/group-status",
     "get",
     {
       op: "getGroupCallStatus",
@@ -1671,7 +1690,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── backup / storage ────────────────────────────────────
   [
-    "/line/{accountId}/backup/chats",
+    "/api/line/{accountId}/backup/chats",
     "get",
     {
       op: "listBackupChats",
@@ -1682,7 +1701,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/backup/create",
+    "/api/line/{accountId}/backup/create",
     "post",
     {
       op: "createBackup",
@@ -1697,7 +1716,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/backup/list",
+    "/api/line/{accountId}/backup/list",
     "get",
     {
       op: "listBackups",
@@ -1708,7 +1727,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/backup/restore",
+    "/api/line/{accountId}/backup/restore",
     "post",
     {
       op: "restoreBackup",
@@ -1725,7 +1744,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/backup/{backupId}",
+    "/api/line/{accountId}/backup/{backupId}",
     "delete",
     {
       op: "deleteBackup",
@@ -1736,7 +1755,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/ios-backups",
+    "/api/line/{accountId}/ios-backups",
     "get",
     {
       op: "listIosBackups",
@@ -1748,7 +1767,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/ios-backup",
+    "/api/line/{accountId}/restore/ios-backup",
     "post",
     {
       op: "startIosBackupRestore",
@@ -1769,7 +1788,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/ios-backup/{sessionId}",
+    "/api/line/{accountId}/restore/ios-backup/{sessionId}",
     "get",
     {
       op: "getIosBackupRestoreStatus",
@@ -1786,7 +1805,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/android-backup",
+    "/api/line/{accountId}/restore/android-backup",
     "post",
     {
       op: "startAndroidBackupRestore",
@@ -1818,7 +1837,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/android-backup/chunked",
+    "/api/line/{accountId}/restore/android-backup/chunked",
     "post",
     {
       op: "createAndroidBackupChunkUpload",
@@ -1834,7 +1853,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/android-backup/chunked/{uploadId}/chunks/{index}",
+    "/api/line/{accountId}/restore/android-backup/chunked/{uploadId}/chunks/{index}",
     "post",
     {
       op: "appendAndroidBackupChunk",
@@ -1859,7 +1878,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/android-backup/chunked/{uploadId}/complete",
+    "/api/line/{accountId}/restore/android-backup/chunked/{uploadId}/complete",
     "post",
     {
       op: "completeAndroidBackupChunkUpload",
@@ -1870,7 +1889,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/android-backup/{sessionId}",
+    "/api/line/{accountId}/restore/android-backup/{sessionId}",
     "get",
     {
       op: "getAndroidBackupRestoreStatus",
@@ -1887,7 +1906,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/credentials/handoff/export",
+    "/api/line/{accountId}/credentials/handoff/export",
     "post",
     {
       op: "exportCredentialHandoff",
@@ -1900,7 +1919,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/credentials/handoff/import",
+    "/api/line/{accountId}/credentials/handoff/import",
     "post",
     {
       op: "importCredentialHandoff",
@@ -1915,7 +1934,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/credentials/channel/{channelId}/reissue",
+    "/api/line/{accountId}/credentials/channel/{channelId}/reissue",
     "post",
     {
       op: "reissueChannelToken",
@@ -1927,7 +1946,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/vyline/cache",
+    "/api/line/{accountId}/vyline/cache",
     "get",
     {
       op: "getStorageUsage",
@@ -1938,7 +1957,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/vyline/cache",
+    "/api/line/{accountId}/vyline/cache",
     "delete",
     {
       op: "clearCache",
@@ -1949,29 +1968,27 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/vyline/cache/cdn",
+    "/api/line/vyline/cache/cdn",
     "delete",
     {
       op: "clearCdnCache",
       summary: "CDN キャッシュ削除",
       tags: ["storage"],
-      params: [acc],
       responses: { "200": okRes() },
     },
   ],
   [
-    "/line/{accountId}/vyline/cache/icons",
+    "/api/line/vyline/cache/icons",
     "delete",
     {
       op: "clearIconCache",
       summary: "アイコンキャッシュ削除",
       tags: ["storage"],
-      params: [acc],
       responses: { "200": okRes() },
     },
   ],
   [
-    "/line/{accountId}/vyline/warm",
+    "/api/line/{accountId}/vyline/warm",
     "post",
     {
       op: "warmCache",
@@ -1982,18 +1999,17 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/vyline/storage",
+    "/api/line/vyline/storage",
     "get",
     {
       op: "getVylineStorageInfo",
       summary: "Vyline ストレージ情報",
       tags: ["storage"],
-      params: [acc],
       responses: { "200": jsonRes("ストレージ情報") },
     },
   ],
   [
-    "/line/{accountId}/vyline/saved-media",
+    "/api/line/{accountId}/vyline/saved-media",
     "delete",
     {
       op: "clearSavedMedia",
@@ -2004,7 +2020,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/vyline/saved-media/{type}",
+    "/api/line/{accountId}/vyline/saved-media/{type}",
     "delete",
     {
       op: "clearSavedMediaByType",
@@ -2015,7 +2031,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/vyline/saved-media/{chatMid}/{messageId}/restore",
+    "/api/line/{accountId}/vyline/saved-media/{chatMid}/{messageId}/restore",
     "post",
     {
       op: "restoreSavedMedia",
@@ -2031,7 +2047,7 @@ const routes: Array<[string, Method, OpSpec]> = [
 
   // ── misc (Vyline 拡張) ──────────────────────────────────
   [
-    "/line/{accountId}/log",
+    "/api/line/{accountId}/log",
     "get",
     {
       op: "getDebugLog",
@@ -2042,7 +2058,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/feature-locks",
+    "/api/line/{accountId}/feature-locks",
     "get",
     {
       op: "getFeatureLocks",
@@ -2053,7 +2069,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/feature-locks/create-group-ban",
+    "/api/line/{accountId}/feature-locks/create-group-ban",
     "delete",
     {
       op: "releaseCreateGroupBan",
@@ -2065,7 +2081,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/setNotificationsEnabled",
+    "/api/line/{accountId}/setNotificationsEnabled",
     "post",
     {
       op: "setNotificationsEnabled",
@@ -2077,7 +2093,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/proxy",
+    "/api/line/{accountId}/proxy",
     "get",
     {
       op: "getProxySettings",
@@ -2088,7 +2104,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/proxy",
+    "/api/line/{accountId}/proxy",
     "put",
     {
       op: "setProxySettings",
@@ -2100,7 +2116,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/liff/warm",
+    "/api/line/{accountId}/liff/warm",
     "post",
     {
       op: "warmLiff",
@@ -2111,7 +2127,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore",
+    "/api/line/{accountId}/restore",
     "post",
     {
       op: "restoreSession",
@@ -2122,7 +2138,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/desktop",
+    "/api/line/{accountId}/restore/desktop",
     "post",
     {
       op: "restoreFromDesktop",
@@ -2133,7 +2149,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/status",
+    "/api/line/{accountId}/restore/status",
     "get",
     {
       op: "getRestoreStatus",
@@ -2144,7 +2160,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/desktop/history",
+    "/api/line/{accountId}/restore/desktop/history",
     "get",
     {
       op: "getDesktopHistoryOptions",
@@ -2155,7 +2171,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/restore/desktop/history",
+    "/api/line/{accountId}/restore/desktop/history",
     "post",
     {
       op: "restoreDesktopHistory",
@@ -2171,7 +2187,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/ladder/members/{chatMid}",
+    "/api/line/{accountId}/ladder/members/{chatMid}",
     "get",
     {
       op: "getLadderMembers",
@@ -2182,7 +2198,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/ladder/generate",
+    "/api/line/{accountId}/ladder/generate",
     "post",
     {
       op: "generateLadder",
@@ -2194,7 +2210,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/ladder/result/{chatMid}/{hash}",
+    "/api/line/{accountId}/ladder/result/{chatMid}/{hash}",
     "get",
     {
       op: "getLadderResult",
@@ -2205,7 +2221,7 @@ const routes: Array<[string, Method, OpSpec]> = [
     },
   ],
   [
-    "/line/{accountId}/ladder/message",
+    "/api/line/{accountId}/ladder/message",
     "post",
     {
       op: "sendLadderMessage",

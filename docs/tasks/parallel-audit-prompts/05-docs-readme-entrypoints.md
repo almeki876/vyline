@@ -1,5 +1,7 @@
 # Chat E — Docs再編 / README刷新 / 人間とAIの入口
 
+最終更新: 2026-11-23
+
 あなたは Vyline の情報設計担当です。既存 docs を削って作り直すのではなく、内容を読み、重複・古さ・対象読者を判定してから整理してください。
 
 最初に `AGENTS.md`, `docs/README.md`, `docs/DOCS_FORMAT.md`, `docs/templates/`, `README.src.md`, `README.en.src.md` を読む。必要な Skill は `common-documentation`, `japanese-tech-writing`, `documentation-and-adrs`, `ponytail`, `minimize-cursor-cost`。
@@ -24,7 +26,7 @@
 - 安全上・利用上の注意
 - 開発者向け情報への入口
 
-README の既存の個性や「暖かな太陽の〜」のような文章は、Vylineらしさとして残す。企業マニュアルのように冷たくしない。
+README の既存の個性は、Vylineらしさとして残す。企業マニュアルのように冷たくしない。
 
 ### AI向け入口
 

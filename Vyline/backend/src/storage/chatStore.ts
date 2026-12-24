@@ -5,19 +5,14 @@
  * 起動時はディスク → メモリで即返却、RPC はバックグラウンド同期。
  */
 
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { Database } from "bun:sqlite";
 import { dirname, join } from "node:path";
-import type {
-  Chat,
-  Message,
-  MessageContentMeta,
-  MessageReaction,
-  MessageSnapshot,
-} from "@vyline/types";
+import type { Chat, Message, MessageSnapshot } from "@vyline/types";
+import { normalizeContentType } from "@vyline/types";
 import { childLogger } from "../logger.js";
 import { accountFile, ensureAccount } from "./accountDirs.js";
 import type { StoredChat, StoredMessage } from "./chatStoreTypes.js";
@@ -29,7 +24,6 @@ import {
   isStoredMessageDeleted,
   markMessagesReadThrough,
   readChatMeta,
-  readStoredChat,
   readStoredChatById,
   readStoredChats,
   readLatestStoredMessage,
@@ -52,6 +46,7 @@ import {
   writeMessagesSyncedAt,
   writeStoredChat,
   writeStoredMessage,
+  writeStoredMessages,
 } from "./chatStoreRelational.js";
 import { migrateOnce, sqlite } from "./sqlite.js";
 import {
@@ -62,7 +57,8 @@ import {
 import { getDataDir } from "./dataDir.js";
 
 const log = childLogger("chatStore");
-const DATA_DIR = getDataDir();
+// Resolve per call: tests re-point VYLINE_DATA_DIR after module evaluation.
+const dataDir = () => getDataDir();
 
 const SAVE_DEBOUNCE_MS = Number(process.env.VYLINE_CHATDB_SAVE_MS ?? 400);
 const BOOTSTRAP_TOP_CHATS = Number(process.env.VYLINE_BOOTSTRAP_TOP_CHATS ?? 12);
@@ -87,8 +83,6 @@ interface ChatDbMeta {
   messagesSyncedAt?: Record<string, string>;
   /** 自分が受信メッセージを既読にした最終位置（復元DBにも適用する）。 */
   localReadUpTo?: Record<string, { messageId: string; at: string }>;
-  /** reader MIDごとの既読カーソル。selfは従来のlocalReadUpToと同期する。 */
-  readCursors?: Record<string, Record<string, { messageId: string; at: string }>>;
 }
 
 interface ChatDb {
@@ -156,7 +150,8 @@ export function callPreviewLabel(meta: Record<string, unknown> | null | undefine
 }
 
 export function previewForMessage(message: StoredMessage): string {
-  if (message.contentType.toUpperCase() === "CALL") {
+  const ct = normalizeContentType(message.contentType);
+  if (ct === "CALL") {
     return callPreviewLabel(message.contentMetadata as Record<string, unknown> | undefined);
   }
   const text = message.text?.trim();
@@ -164,9 +159,9 @@ export function previewForMessage(message: StoredMessage): string {
   // RICH / FLEX は本文が空で、表示用の代替テキストを contentMetadata.ALT_TEXT に持つ
   const alt = message.contentMetadata?.ALT_TEXT?.trim();
   if (alt) return alt.slice(0, 120);
-  switch (message.contentType.toUpperCase()) {
+  switch (ct) {
     case "IMAGE":
-      return "画像";
+      return "写真";
     case "VIDEO":
       return "動画";
     case "AUDIO":
@@ -183,13 +178,16 @@ export function previewForMessage(message: StoredMessage): string {
       return "位置情報";
     case "CONTACT":
       return "連絡先";
-    case "CALL":
-      return "通話";
     case "POSTNOTIFICATION":
-      return "投稿のお知らせ";
+      return "通知";
+    case "UNSENT":
+      return "取り消し";
+    case "E2EE_UNAVAILABLE":
+      // 「メッセージを表示できません」にしない：未解決扱いのままにして、復号済みプレビューを守る
+      return "暗号化メッセージ";
     default:
       // NONE / CHATEVENT 等は isUnresolvedLastMessagePreview で未解決扱いにするため、そのまま返す
-      return message.contentType || "メッセージ";
+      return ct || "メッセージ";
   }
 }
 
@@ -243,7 +241,7 @@ type DeferredWrites = {
 const deferredWrites = new Map<string, DeferredWrites>();
 const chatMigrationChecked = new Set<string>();
 
-/** 以前の previewForMessage が保存した内部の種類名（RICH など） */
+/** 以前の previewForMessage が保存した内部の種類名・旧表示文言（RICH など） */
 const LEGACY_TYPE_PREVIEWS = new Set([
   "RICH",
   "FLEX",
@@ -251,6 +249,8 @@ const LEGACY_TYPE_PREVIEWS = new Set([
   "LOCATION",
   "CONTACT",
   "CALL",
+  "画像",
+  "投稿のお知らせ",
 ]);
 
 /** 保存済みのプレビューが内部の種類名なら、最新の保存メッセージから作り直す（読み出し時のみ） */
@@ -358,7 +358,7 @@ function importChatJsonOnce(accountId: string, legacy: ChatDb | null): void {
         writeStoredMessage(accountId, chatMid, message);
       }
     }
-    writeChatMetaState(accountId, legacy?.meta ?? {});
+    writeChatMeta(accountId, legacy?.meta ?? {});
   });
 }
 
@@ -369,252 +369,7 @@ let cacheAccessSequence = 0;
 function dbPath(accountId: string): string {
   return accountFile(accountId, "chatdb.sqlite");
 }
-const legacyDbPath = (accountId: string) => join(DATA_DIR, `chatdb-${accountId}.json`);
-
-const SQLITE_SCHEMA = `
-  PRAGMA journal_mode = WAL;
-  PRAGMA synchronous = NORMAL;
-  CREATE TABLE IF NOT EXISTS chat_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS chats (
-    mid TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    name TEXT NOT NULL,
-    has_messages INTEGER NOT NULL,
-    last_message_time INTEGER,
-    updated_at TEXT NOT NULL,
-    payload TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS messages (
-    chat_mid TEXT NOT NULL,
-    id TEXT NOT NULL,
-    created_time INTEGER NOT NULL,
-    is_my_message INTEGER NOT NULL,
-    is_deleted INTEGER NOT NULL DEFAULT 0,
-    deleted_at TEXT,
-    message_state TEXT,
-    payload TEXT NOT NULL,
-    PRIMARY KEY (chat_mid, id)
-  );
-  CREATE TABLE IF NOT EXISTS read_cursors (
-    chat_mid TEXT NOT NULL,
-    reader_mid TEXT NOT NULL,
-    message_id TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (chat_mid, reader_mid)
-  );
-  CREATE INDEX IF NOT EXISTS idx_messages_chat_order
-    ON messages(chat_mid, created_time DESC, id DESC);
-  CREATE INDEX IF NOT EXISTS idx_messages_chat_deleted
-    ON messages(chat_mid, is_deleted, created_time DESC, id DESC);
-  CREATE INDEX IF NOT EXISTS idx_messages_state
-    ON messages(chat_mid, message_state);
-`;
-
-function closeSqlite(sqlite: Database): void {
-  // Bun's force-close finalizes transient statements before Windows tries to
-  // remove an account directory during logout or test cleanup.
-  sqlite.close(true);
-}
-
-function openSqlite(accountId: string): Database {
-  mkdirSync(dirname(dbPath(accountId)), { recursive: true });
-  const sqlite = new Database(dbPath(accountId));
-  sqlite.exec(SQLITE_SCHEMA);
-  return sqlite;
-}
-
-const MAX_CACHED_MESSAGES_PER_CHAT = Math.max(
-  50,
-  Number.parseInt(process.env.VYLINE_CHAT_CACHE_MESSAGES ?? "500", 10) || 500,
-);
-
-function cacheMessages(db: ChatDb, chatMid: string, messages: StoredMessage[]): void {
-  if (messages.length === 0) return;
-  const byChat = (db.messages[chatMid] ??= {});
-  for (const message of messages) byChat[message.id] = message;
-  const ids = Object.values(byChat)
-    .sort(compareMessagesNewestFirst)
-    .slice(MAX_CACHED_MESSAGES_PER_CHAT)
-    .map((message) => message.id);
-  for (const id of ids) delete byChat[id];
-}
-
-function readMessagesSqlite(
-  accountId: string,
-  chatMid: string,
-  limit: number,
-  opts?: { beforeMessageId?: string; beforeDeliveredTime?: number; includeDeleted?: boolean },
-): StoredMessage[] {
-  const sqlite = openSqlite(accountId);
-  try {
-    const safeLimit = Math.min(Math.max(Math.trunc(limit) || 0, 0), 2_000);
-    if (safeLimit === 0) return [];
-    const beforeTime = opts?.beforeDeliveredTime;
-    const beforeId = opts?.beforeMessageId;
-    const deleted = opts?.includeDeleted ? "" : " AND is_deleted = 0";
-    let sql = `SELECT payload FROM messages WHERE chat_mid = ?${deleted}`;
-    const args: Array<string | number> = [chatMid];
-    if (beforeTime != null && beforeId != null) {
-      sql += " AND (created_time < ? OR (created_time = ? AND id < ?))";
-      args.push(beforeTime, beforeTime, beforeId);
-    } else if (beforeTime != null) {
-      sql += " AND created_time < ?";
-      args.push(beforeTime);
-    } else if (beforeId != null) {
-      try {
-        BigInt(beforeId);
-        sql += " AND CAST(id AS INTEGER) < CAST(? AS INTEGER)";
-        args.push(beforeId);
-      } catch {
-        return [];
-      }
-    }
-    sql += " ORDER BY created_time DESC, CAST(id AS INTEGER) DESC, id DESC LIMIT ?";
-    args.push(safeLimit);
-    return (sqlite.query(sql).all(...args) as Array<{ payload: string }>).flatMap((row) => {
-      try {
-        return [JSON.parse(row.payload) as StoredMessage];
-      } catch {
-        return [];
-      }
-    });
-  } finally {
-    closeSqlite(sqlite);
-  }
-}
-
-function readMessageSqlite(
-  accountId: string,
-  chatMid: string,
-  messageId: string,
-): StoredMessage | null {
-  const sqlite = openSqlite(accountId);
-  try {
-    const row = sqlite
-      .query("SELECT payload FROM messages WHERE chat_mid = ? AND id = ?")
-      .get(chatMid, messageId) as { payload: string } | null;
-    if (!row) return null;
-    try {
-      return JSON.parse(row.payload) as StoredMessage;
-    } catch {
-      return null;
-    }
-  } finally {
-    closeSqlite(sqlite);
-  }
-}
-
-/** Persist only the received mutation batch; never rewrite the conversation. */
-function upsertMessagesSqlite(accountId: string, messages: StoredMessage[]): void {
-  if (messages.length === 0) return;
-  const sqlite = openSqlite(accountId);
-  try {
-    const statement = sqlite.prepare(
-      "INSERT INTO messages (chat_mid, id, created_time, is_my_message, is_deleted, deleted_at, message_state, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(chat_mid, id) DO UPDATE SET created_time=excluded.created_time, is_my_message=excluded.is_my_message, is_deleted=excluded.is_deleted, deleted_at=excluded.deleted_at, message_state=excluded.message_state, payload=excluded.payload",
-    );
-    sqlite.transaction(() => {
-      for (const message of messages) {
-        statement.run(
-          message.chatMid,
-          message.id,
-          message.createdTime,
-          message.isMyMessage ? 1 : 0,
-          message.isDeleted ? 1 : 0,
-          message.deletedAt ?? null,
-          message.messageState ?? null,
-          JSON.stringify(message),
-        );
-      }
-    })();
-  } finally {
-    closeSqlite(sqlite);
-  }
-}
-
-function readSqliteDb(accountId: string): ChatDb {
-  const sqlite = openSqlite(accountId);
-  try {
-    const meta: ChatDbMeta = {};
-    for (const row of sqlite.query("SELECT key, value FROM chat_meta").all() as Array<{
-      key: string;
-      value: string;
-    }>) {
-      try {
-        (meta as Record<string, unknown>)[row.key] = JSON.parse(row.value);
-      } catch {
-        /* ignore corrupt metadata */
-      }
-    }
-    const chats: Record<string, StoredChat> = {};
-    for (const row of sqlite.query("SELECT payload FROM chats").all() as Array<{
-      payload: string;
-    }>) {
-      const chat = JSON.parse(row.payload) as StoredChat;
-      chats[chat.mid] = chat;
-    }
-    // Messages are deliberately not hydrated at startup.  SQLite is the
-    // source of truth; only the requested page (or a small mutation batch)
-    // is brought into memory.
-    return { meta, chats, messages: {} };
-  } finally {
-    closeSqlite(sqlite);
-  }
-}
-
-function writeSqliteDb(accountId: string, db: ChatDb): void {
-  const sqlite = openSqlite(accountId);
-  try {
-    const transaction = sqlite.transaction(() => {
-      const metaInsert = sqlite.prepare(
-        "INSERT INTO chat_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-      );
-      for (const [key, value] of Object.entries(db.meta)) {
-        if (value !== undefined) metaInsert.run(key, JSON.stringify(value));
-      }
-      const chatInsert = sqlite.prepare(
-        "INSERT INTO chats (mid, kind, name, has_messages, last_message_time, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(mid) DO UPDATE SET kind=excluded.kind, name=excluded.name, has_messages=excluded.has_messages, last_message_time=excluded.last_message_time, updated_at=excluded.updated_at, payload=excluded.payload",
-      );
-      for (const chat of Object.values(db.chats)) {
-        chatInsert.run(
-          chat.mid,
-          chat.kind,
-          chat.name,
-          chat.hasMessages ? 1 : 0,
-          chat.lastMessageTime ?? null,
-          chat.updatedAt,
-          JSON.stringify(chat),
-        );
-      }
-      const messageInsert = sqlite.prepare(
-        "INSERT INTO messages (chat_mid, id, created_time, is_my_message, is_deleted, deleted_at, message_state, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(chat_mid, id) DO UPDATE SET created_time=excluded.created_time, is_my_message=excluded.is_my_message, is_deleted=excluded.is_deleted, deleted_at=excluded.deleted_at, message_state=excluded.message_state, payload=excluded.payload",
-      );
-      for (const [chatMid, byChat] of Object.entries(db.messages)) {
-        for (const message of Object.values(byChat)) {
-          messageInsert.run(
-            chatMid,
-            message.id,
-            message.createdTime,
-            message.isMyMessage ? 1 : 0,
-            message.isDeleted ? 1 : 0,
-            message.deletedAt ?? null,
-            message.messageState ?? null,
-            JSON.stringify(message),
-          );
-        }
-      }
-      const cursorInsert = sqlite.prepare(
-        "INSERT INTO read_cursors (chat_mid, reader_mid, message_id, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(chat_mid, reader_mid) DO UPDATE SET message_id=excluded.message_id, updated_at=excluded.updated_at",
-      );
-      for (const [chatMid, readers] of Object.entries(db.meta.readCursors ?? {})) {
-        for (const [readerMid, cursor] of Object.entries(readers))
-          cursorInsert.run(chatMid, readerMid, cursor.messageId, cursor.at);
-      }
-    });
-    transaction();
-  } finally {
-    closeSqlite(sqlite);
-  }
-}
+const legacyDbPath = (accountId: string) => join(dataDir(), `chatdb-${accountId}.json`);
 
 function emptyDb(): ChatDb {
   return { meta: {}, chats: {}, messages: {} };
@@ -628,141 +383,15 @@ function hydrateMessage(
 ): StoredMessage | undefined {
   const cached = db.messages[chatMid]?.[messageId];
   if (cached) return cached;
-  const loaded =
-    readStoredMessage(accountId, chatMid, messageId) ??
-    readMessageSqlite(accountId, chatMid, messageId) ??
-    undefined;
+  const loaded = readStoredMessage(accountId, chatMid, messageId);
   if (loaded) (db.messages[chatMid] ??= {})[messageId] = loaded;
   return loaded;
 }
 
-function readAllMessages(accountId: string): Record<string, Record<string, StoredMessage>> {
-  const sqlite = openSqlite(accountId);
-  try {
-    const result: Record<string, Record<string, StoredMessage>> = {};
-    for (const row of sqlite
-      .prepare("SELECT chat_mid, id, payload FROM messages ORDER BY chat_mid, created_time, id")
-      .all() as Array<{ chat_mid: string; id: string; payload: string }>) {
-      try {
-        (result[row.chat_mid] ??= {})[row.id] = JSON.parse(row.payload) as StoredMessage;
-      } catch {
-        /* skip only the corrupt row */
-      }
-    }
-    return result;
-  } finally {
-    closeSqlite(sqlite);
-  }
-}
-
-function mergeReadCursors(
-  previous: ChatDbMeta["readCursors"],
-  incoming: ChatDbMeta["readCursors"],
-): ChatDbMeta["readCursors"] {
-  const result: NonNullable<ChatDbMeta["readCursors"]> = {};
-  for (const [chatMid, readers] of Object.entries(previous ?? {})) result[chatMid] = { ...readers };
-  for (const [chatMid, readers] of Object.entries(incoming ?? {})) {
-    const target = (result[chatMid] ??= {});
-    for (const [readerMid, cursor] of Object.entries(readers)) {
-      const current = target[readerMid];
-      if (!current) {
-        target[readerMid] = cursor;
-        continue;
-      }
-      try {
-        if (BigInt(cursor.messageId) > BigInt(current.messageId)) target[readerMid] = cursor;
-      } catch {
-        target[readerMid] = cursor;
-      }
-    }
-  }
-  return Object.keys(result).length > 0 ? result : undefined;
-}
-
-function mergeLocalReadUpTo(
-  previous: ChatDbMeta["localReadUpTo"],
-  incoming: ChatDbMeta["localReadUpTo"],
-): ChatDbMeta["localReadUpTo"] {
-  const result = { ...(previous ?? {}) };
-  for (const [chatMid, cursor] of Object.entries(incoming ?? {})) {
-    const current = result[chatMid];
-    if (!current) {
-      result[chatMid] = cursor;
-      continue;
-    }
-    try {
-      if (BigInt(cursor.messageId) > BigInt(current.messageId)) result[chatMid] = cursor;
-    } catch {
-      result[chatMid] = cursor;
-    }
-  }
-  return Object.keys(result).length > 0 ? result : undefined;
-}
-
-function ensureReadCursorSchema(): void {
-  sqlite.exec(`CREATE TABLE IF NOT EXISTS chat_read_cursors_v1 (
-    account_id TEXT NOT NULL,
-    chat_mid TEXT NOT NULL,
-    reader_mid TEXT NOT NULL,
-    message_id TEXT NOT NULL,
-    at TEXT NOT NULL,
-    PRIMARY KEY(account_id, chat_mid, reader_mid)
-  )`);
-}
-
-function readPersistedReadCursors(accountId: string): ChatDbMeta["readCursors"] {
-  ensureReadCursorSchema();
-  const rows = sqlite
-    .query("SELECT chat_mid,reader_mid,message_id,at FROM chat_read_cursors_v1 WHERE account_id=?")
-    .all(accountId) as Array<{
-    chat_mid: string;
-    reader_mid: string;
-    message_id: string;
-    at: string;
-  }>;
-  if (!rows.length) return undefined;
-  const result: NonNullable<ChatDbMeta["readCursors"]> = {};
-  for (const row of rows) {
-    (result[row.chat_mid] ??= {})[row.reader_mid] = {
-      messageId: row.message_id,
-      at: row.at,
-    };
-  }
-  return result;
-}
-
-function writePersistedReadCursors(accountId: string, cursors: ChatDbMeta["readCursors"]): void {
-  ensureReadCursorSchema();
-  const upsert = sqlite.query(`INSERT INTO chat_read_cursors_v1
-    (account_id,chat_mid,reader_mid,message_id,at) VALUES (?,?,?,?,?)
-    ON CONFLICT(account_id,chat_mid,reader_mid) DO UPDATE SET
-      message_id=excluded.message_id,at=excluded.at`);
-  for (const [chatMid, readers] of Object.entries(cursors ?? {})) {
-    for (const [readerMid, cursor] of Object.entries(readers)) {
-      const existing = sqlite
-        .query(`SELECT message_id FROM chat_read_cursors_v1
-          WHERE account_id=? AND chat_mid=? AND reader_mid=?`)
-        .get(accountId, chatMid, readerMid) as { message_id: string } | null;
-      if (existing) {
-        try {
-          if (BigInt(existing.message_id) > BigInt(cursor.messageId)) continue;
-        } catch {
-          // Replace malformed legacy IDs with the newly observed cursor.
-        }
-      }
-      upsert.run(accountId, chatMid, readerMid, cursor.messageId, cursor.at);
-    }
-  }
-}
-
-function writeChatMetaState(accountId: string, meta: ChatDbMeta): void {
-  writeChatMeta(accountId, meta);
-  writePersistedReadCursors(accountId, meta.readCursors);
-}
-
 async function ensureDataDir(): Promise<void> {
-  if (!existsSync(DATA_DIR)) {
-    await mkdir(DATA_DIR, { recursive: true });
+  const dir = dataDir();
+  if (!existsSync(dir)) {
+    await mkdir(dir, { recursive: true });
   }
 }
 
@@ -805,18 +434,6 @@ async function loadDbFromDisk(accountId: string): Promise<ChatDb> {
   await ensureChatDbImported(accountId);
   const db = emptyDb();
   db.meta = readChatMeta(accountId);
-  const readCursors = mergeReadCursors(
-    readPersistedReadCursors(accountId),
-    db.meta.localReadUpTo
-      ? Object.fromEntries(
-          Object.entries(db.meta.localReadUpTo).map(([chatMid, cursor]) => [
-            chatMid,
-            { self: cursor },
-          ]),
-        )
-      : undefined,
-  );
-  if (readCursors) db.meta.readCursors = readCursors;
   for (const chat of readStoredChats(accountId)) {
     db.chats[chat.mid] = chat;
   }
@@ -1036,7 +653,7 @@ async function flushDb(accountId: string): Promise<void> {
       try {
         sqlite
           .transaction(() => {
-            if (pending.full || pending.meta) writeChatMetaState(accountId, db.meta);
+            if (pending.full || pending.meta) writeChatMeta(accountId, db.meta);
             else {
               if (pending.boxOrder) writeChatBoxOrder(accountId, db.meta.boxOrder ?? []);
               if (pending.syncState)
@@ -1058,10 +675,11 @@ async function flushDb(accountId: string): Promise<void> {
               : [...pending.messages].map(([mid, ids]) => [mid, [...ids]] as const);
             for (const [chatMid, messageIds] of messageEntries) {
               const messages = db.messages[chatMid];
-              for (const id of messageIds) {
+              const batch = messageIds.flatMap((id) => {
                 const message = messages?.[id];
-                if (message) writeStoredMessage(accountId, chatMid, message);
-              }
+                return message ? [message] : [];
+              });
+              if (batch.length) writeStoredMessages(accountId, chatMid, batch);
             }
           })
           .immediate();
@@ -1199,166 +817,230 @@ export function reconcileStoredUnreadWithReadPosition<
   return chat;
 }
 
+/** 読み戻し行は chatMid を持たず undefined 値のキーも落ちるため、比較前に同一形へ正規化する。 */
+function comparableStoredMessage(message: StoredMessage): Record<string, unknown> {
+  const clone = JSON.parse(JSON.stringify(message)) as Record<string, unknown>;
+  // 比較は同一 chatMid 内で行われるため、値ではなく形を揃えればよい。
+  clone.chatMid = "";
+  return clone;
+}
+
+function mergeIncomingStoredMessage(
+  prev: StoredMessage | undefined,
+  message: StoredMessage,
+): StoredMessage {
+  const prevRevoked =
+    Boolean(prev?.revokedSnapshot) || Boolean(prev?.messageState?.startsWith("revoked"));
+  const incomingRevoked =
+    Boolean(message.revokedSnapshot) || Boolean(message.messageState?.startsWith("revoked"));
+  const next: StoredMessage = {
+    ...message,
+    savedAt: prev?.savedAt ?? message.savedAt,
+    // history は undefined キーを残すと Object.hasOwn 経由で history_present=1 になり、
+    // 読み戻し側が [] を返して dedupe 比較が永久に不一致になる。値があるときだけ設定する。
+    ...(prev?.history?.length
+      ? { history: prev.history }
+      : message.history?.length
+        ? { history: message.history }
+        : {}),
+    ...mergeStoredReadState(prev, message),
+    // Local deletion is user-owned state. A later server sync must not
+    // resurrect the row; only restoreDeletedMessage may clear this flag.
+    ...(prev?.isDeleted
+      ? { isDeleted: true, deletedAt: prev.deletedAt ?? null }
+      : message.isDeleted
+        ? { isDeleted: true, deletedAt: message.deletedAt ?? null }
+        : {}),
+  };
+  const revokedSnapshot = prev?.revokedSnapshot ?? message.revokedSnapshot;
+  if (revokedSnapshot) next.revokedSnapshot = revokedSnapshot;
+  if (prevRevoked && !incomingRevoked) {
+    next.messageState =
+      prev?.messageState ?? (prev?.isMyMessage ? "revoked-by-self" : "revoked-by-other");
+    next.contentType = prev ? prev.contentType : message.contentType;
+    next.text = prev ? prev.text : message.text;
+  }
+  // キー欠落・null で来たフィールドは「未提供」であり、保存済みの値を消す
+  // 信号ではない。後着の不完全な行で完全な行を劣化させないよう引き継ぐ。
+  // （キーがあり値が提供された場合は、そちらを正として採用する）
+  if (!Object.hasOwn(message, "reactions") && prev?.reactions) {
+    next.reactions = prev.reactions;
+  }
+  if (message.contentMetadata == null && prev?.contentMetadata) {
+    next.contentMetadata = prev.contentMetadata;
+  }
+  if (!Object.hasOwn(message, "relatedMessageId") && prev?.relatedMessageId) {
+    next.relatedMessageId = prev.relatedMessageId;
+  }
+  if (!Object.hasOwn(message, "stickerAnimated") && prev?.stickerAnimated !== undefined) {
+    next.stickerAnimated = prev.stickerAnimated;
+  }
+  if (!Object.hasOwn(message, "stickerSticky") && prev?.stickerSticky !== undefined) {
+    next.stickerSticky = prev.stickerSticky;
+  }
+  // プレースホルダ化した行の素の upsert で、保存済みの本文・型を劣化させない。
+  // 復号予算の超過やリトライポイズンで未復号のまま返った行（E2EE_UNAVAILABLE）
+  // や、写像の過程で本文を取りこぼした行（UNSENT / NONE / 0）が保存されると、
+  // 以前読めていた本文が null に置き換わってしまうため、既存の本文を残す。
+  // 本物の送信取消は DESTROY op の専用経路（markMessageRevoked）を通るため、
+  // 素の upsert で来るプレースホルダは権威的な取消信号ではない。
+  const incomingType = String(message.contentType).toUpperCase();
+  const prevType = prev ? String(prev.contentType).toUpperCase() : "";
+  const isPlaceholderType = (t: string) =>
+    t === "E2EE_UNAVAILABLE" || t === "UNSENT" || t === "NONE" || t === "0";
+  if (
+    prev &&
+    !message.text &&
+    !incomingRevoked &&
+    isPlaceholderType(incomingType) &&
+    (prev.text || prev.contentMetadata || !isPlaceholderType(prevType))
+  ) {
+    if (prev.text) next.text = prev.text;
+    // 型は、既存行に本文があるか、既存の型自体が実コンテンツの場合に引き継ぐ
+    // （テキストメッセージの型は NONE/0 なので、本文の有無でも判定する）
+    if (prev.text || !isPlaceholderType(prevType)) next.contentType = prev.contentType;
+    if (prev.contentMetadata) next.contentMetadata = prev.contentMetadata;
+  }
+  return next;
+}
+
+/** ローカル既読位置はメモリ側が先に進むことがあるため、単調な大きい方を採用する。 */
+function effectiveLocalReadPosition(
+  sqliteCursor: string | undefined,
+  memoryCursor: string | undefined,
+): string | undefined {
+  if (!memoryCursor) return sqliteCursor;
+  if (!sqliteCursor) return memoryCursor;
+  try {
+    return BigInt(memoryCursor) > BigInt(sqliteCursor) ? memoryCursor : sqliteCursor;
+  } catch {
+    return sqliteCursor;
+  }
+}
+
 export async function upsertMessages(
   accountId: string,
   chatMid: string,
   messages: StoredMessage[],
 ): Promise<void> {
-  if (!dirty.has(accountId)) {
-    await ensureChatDbImported(accountId);
-    const db = memory.get(accountId);
-    const localReadMessageId = readLocalReadPosition(accountId, chatMid)?.messageId;
-    const cachedChat = db?.messages[chatMid];
-    const previousById = cachedChat
-      ? cachedChat
-      : new Map(
-          readStoredMessagesByIds(
-            accountId,
-            chatMid,
-            messages.map((message) => message.id),
-          ).map((message) => [message.id, message] as const),
-        );
-    const stamp = new Date().toISOString();
-    sqlite
-      .transaction(() => {
-        for (const message of messages) {
-          if (isStoredMessageDeleted(accountId, chatMid, message.id)) continue;
-          const prev =
-            previousById instanceof Map ? previousById.get(message.id) : previousById[message.id];
-          const prevRevoked =
-            Boolean(prev?.revokedSnapshot) || Boolean(prev?.messageState?.startsWith("revoked"));
-          const incomingRevoked =
-            Boolean(message.revokedSnapshot) ||
-            Boolean(message.messageState?.startsWith("revoked"));
-          const next: StoredMessage = {
-            ...message,
-            savedAt: prev?.savedAt ?? message.savedAt,
-            history: prev?.history?.length ? prev.history : message.history,
-            ...mergeStoredReadState(prev, message),
-            ...(prev?.isDeleted
-              ? { isDeleted: true, deletedAt: prev.deletedAt ?? null }
-              : message.isDeleted
-                ? { isDeleted: true, deletedAt: message.deletedAt ?? null }
-                : {}),
-          };
-          const revokedSnapshot = prev?.revokedSnapshot ?? message.revokedSnapshot;
-          if (revokedSnapshot) next.revokedSnapshot = revokedSnapshot;
-          if (prevRevoked && !incomingRevoked) {
-            next.messageState =
-              prev?.messageState ?? (prev?.isMyMessage ? "revoked-by-self" : "revoked-by-other");
-            next.contentType = prev ? prev.contentType : message.contentType;
-            next.text = prev ? prev.text : message.text;
-          }
-          applyLocalReadWatermark({ [next.id]: next }, localReadMessageId);
-          if (!prev || !isDeepStrictEqual(prev, next)) {
-            writeStoredMessage(accountId, chatMid, next);
-            if (db) (db.messages[chatMid] ??= {})[next.id] = next;
-          }
-        }
-        writeMessagesSyncedAt(accountId, chatMid, stamp);
-      })
-      .immediate();
-    if (db) db.meta.messagesSyncedAt = { ...db.meta.messagesSyncedAt, [chatMid]: stamp };
-    return;
-  }
-  const db = await getDb(accountId);
-  const byChat = db.messages[chatMid] ?? {};
-  const nextMessages: StoredMessage[] = [];
-  for (const message of messages) {
-    if (isStoredMessageDeleted(accountId, chatMid, message.id)) continue;
-    const prev = byChat[message.id] ?? readStoredMessage(accountId, chatMid, message.id);
-    const prevRevoked =
-      Boolean(prev?.revokedSnapshot) || Boolean(prev?.messageState?.startsWith("revoked"));
-    const incomingRevoked =
-      Boolean(message.revokedSnapshot) || Boolean(message.messageState?.startsWith("revoked"));
-    const next: StoredMessage = {
-      ...message,
-      savedAt: prev?.savedAt ?? message.savedAt,
-      history: prev?.history?.length ? prev.history : message.history,
-      ...mergeStoredReadState(prev, message),
-      // Local deletion is user-owned state. A later server sync must not
-      // resurrect the row; only restoreDeletedMessage may clear this flag.
-      ...(prev?.isDeleted
-        ? { isDeleted: true, deletedAt: prev.deletedAt ?? null }
-        : message.isDeleted
-          ? { isDeleted: true, deletedAt: message.deletedAt ?? null }
-          : {}),
-    };
-    const revokedSnapshot = prev?.revokedSnapshot ?? message.revokedSnapshot;
-    if (revokedSnapshot) next.revokedSnapshot = revokedSnapshot;
-    if (prevRevoked && !incomingRevoked) {
-      next.messageState =
-        prev?.messageState ?? (prev?.isMyMessage ? "revoked-by-self" : "revoked-by-other");
-      next.contentType = prev ? prev.contentType : message.contentType;
-      next.text = prev ? prev.text : message.text;
-    }
-
-    if (!prev || !isDeepStrictEqual(prev, next)) byChat[message.id] = next;
-  }
-  db.messages[chatMid] = byChat;
-  const watermarkUpdates = applyLocalReadWatermark(
-    byChat,
-    db.meta.localReadUpTo?.[chatMid]?.messageId,
+  await ensureChatDbImported(accountId);
+  const db = memory.get(accountId);
+  const cachedChat = db?.messages[chatMid];
+  const tombstoned = getDeletedMessageIds(
+    accountId,
+    chatMid,
+    messages.map((m) => m.id),
   );
-  db.meta.messagesSyncedAt = db.meta.messagesSyncedAt ?? {};
-  db.meta.messagesSyncedAt[chatMid] = new Date().toISOString();
-  scheduleSave(accountId, {
-    messages: [[chatMid, [...messages.map((message) => message.id), ...watermarkUpdates]]],
-    meta: true,
+  const missingIds = messages
+    .filter((message) => !cachedChat?.[message.id])
+    .map((message) => message.id);
+  const storedById = new Map(
+    readStoredMessagesByIds(accountId, chatMid, missingIds).map(
+      (message) => [message.id, message] as const,
+    ),
+  );
+  const localReadMessageId = effectiveLocalReadPosition(
+    readLocalReadPosition(accountId, chatMid)?.messageId,
+    db?.meta.localReadUpTo?.[chatMid]?.messageId,
+  );
+  const prevs = new Map<string, StoredMessage | undefined>();
+  const merged: StoredMessage[] = [];
+  const mergedById: Record<string, StoredMessage> = {};
+  for (const message of messages) {
+    if (tombstoned.has(message.id)) continue;
+    const prev = cachedChat?.[message.id] ?? storedById.get(message.id);
+    prevs.set(message.id, prev);
+    const next = mergeIncomingStoredMessage(prev, message);
+    mergedById[next.id] = next;
+    merged.push(next);
+  }
+  applyLocalReadWatermark(mergedById, localReadMessageId);
+  const changed = merged.filter((next) => {
+    const prev = prevs.get(next.id);
+    return (
+      !prev || !isDeepStrictEqual(comparableStoredMessage(prev), comparableStoredMessage(next))
+    );
   });
+  const stamp = new Date().toISOString();
+  sqlite
+    .transaction(() => {
+      if (changed.length) writeStoredMessages(accountId, chatMid, changed);
+      writeMessagesSyncedAt(accountId, chatMid, stamp);
+    })
+    .immediate();
+  if (db) {
+    const byChat = (db.messages[chatMid] ??= {});
+    for (const next of changed) byChat[next.id] = next;
+    db.meta.messagesSyncedAt = { ...db.meta.messagesSyncedAt, [chatMid]: stamp };
+  }
 }
 
-/** Add only absent Desktop history rows; current/revoked/read state always wins on conflict. */
+/** Merge content from Desktop history only when it repairs an unresolved encrypted row. */
+export function mergeRestoredMessageContent(
+  existing: StoredMessage,
+  incoming: StoredMessage,
+): StoredMessage | null {
+  const currentType = String(existing.contentType).toUpperCase();
+  const unresolved =
+    currentType === "E2EE_UNAVAILABLE" ||
+    ((!existing.text || !existing.text.trim()) && (currentType === "NONE" || currentType === "0"));
+  if (!unresolved || !incoming.text?.trim()) return null;
+  const contentMetadata = incoming.contentMetadata ?? existing.contentMetadata;
+  return {
+    ...existing,
+    text: incoming.text,
+    contentType: incoming.contentType,
+    ...(contentMetadata !== undefined ? { contentMetadata } : {}),
+    savedAt: incoming.savedAt,
+  };
+}
+
 export async function insertRestoredMessages(
   accountId: string,
   chatMid: string,
   messages: StoredMessage[],
 ): Promise<number> {
-  if (!dirty.has(accountId)) {
-    await ensureChatDbImported(accountId);
-    const db = memory.get(accountId);
-    const existing = new Map(
-      readStoredMessagesByIds(
-        accountId,
-        chatMid,
-        messages.map((message) => message.id),
-      ).map((message) => [message.id, message] as const),
-    );
-    let inserted = 0;
-    const stamp = new Date().toISOString();
-    sqlite
-      .transaction(() => {
-        for (const message of messages) {
-          if (message.chatMid !== chatMid || existing.has(message.id)) continue;
-          if (isStoredMessageDeleted(accountId, chatMid, message.id)) continue;
-          writeStoredMessage(accountId, chatMid, message);
-          if (db) (db.messages[chatMid] ??= {})[message.id] = message;
-          inserted++;
-        }
-        if (inserted) writeMessagesSyncedAt(accountId, chatMid, stamp);
-      })
-      .immediate();
-    if (inserted && db) {
-      db.meta.messagesSyncedAt = { ...db.meta.messagesSyncedAt, [chatMid]: stamp };
+  await ensureChatDbImported(accountId);
+  const candidates = messages.filter((message) => message.chatMid === chatMid);
+  if (!candidates.length) return 0;
+  const ids = candidates.map((message) => message.id);
+  const tombstoned = getDeletedMessageIds(accountId, chatMid, ids);
+  const db = memory.get(accountId);
+  const cachedChat = db?.messages[chatMid];
+  const storedById = new Map(
+    readStoredMessagesByIds(
+      accountId,
+      chatMid,
+      ids.filter((id) => !cachedChat?.[id]),
+    ).map((message) => [message.id, message] as const),
+  );
+  const fresh: StoredMessage[] = [];
+  const repaired: StoredMessage[] = [];
+  for (const message of candidates) {
+    if (tombstoned.has(message.id)) continue;
+    const existing = cachedChat?.[message.id] ?? storedById.get(message.id);
+    if (!existing) {
+      fresh.push(message);
+      continue;
     }
-    return inserted;
+    const merged = mergeRestoredMessageContent(existing, message);
+    if (merged) repaired.push(merged);
   }
-
-  const db = await getDb(accountId);
-  const byChat = (db.messages[chatMid] ??= {});
-  const insertedIds: string[] = [];
-  for (const message of messages) {
-    if (message.chatMid !== chatMid || byChat[message.id]) continue;
-    if (isStoredMessageDeleted(accountId, chatMid, message.id)) continue;
-    byChat[message.id] = message;
-    insertedIds.push(message.id);
-  }
-  if (insertedIds.length) {
-    const stamp = new Date().toISOString();
+  const changed = [...fresh, ...repaired];
+  if (!changed.length) return 0;
+  const stamp = new Date().toISOString();
+  sqlite
+    .transaction(() => {
+      writeStoredMessages(accountId, chatMid, changed);
+      writeMessagesSyncedAt(accountId, chatMid, stamp);
+    })
+    .immediate();
+  if (db) {
+    const byChat = (db.messages[chatMid] ??= {});
+    for (const message of changed) byChat[message.id] = message;
     db.meta.messagesSyncedAt = { ...db.meta.messagesSyncedAt, [chatMid]: stamp };
-    scheduleSave(accountId, { messages: [[chatMid, insertedIds]], meta: true });
   }
-  return insertedIds.length;
+  return changed.length;
 }
 
 /**
@@ -1391,89 +1073,35 @@ export function applyLocalReadWatermark(
   return marked;
 }
 
-/** 既読リクエスト成功後、同じ地点以前の受信メッセージをDBへ単調に保存する。 */
+/** 既読リクエスト成功後、同じ地点以前の受信メッセージをDBへ単調に保存する。単一の write-through 経路。 */
 export async function markStoredMessagesReadThrough(
   accountId: string,
   chatMid: string,
   messageId: string,
-  readerMid = "self",
 ): Promise<void> {
-  if (!dirty.has(accountId)) {
-    await ensureChatDbImported(accountId);
-    const current = readLocalReadPosition(accountId, chatMid)?.messageId;
-    try {
-      if (current && BigInt(current) > BigInt(messageId)) return;
-    } catch {
-      /* replace malformed cursor */
-    }
-    const at = new Date().toISOString();
-    const db = memory.get(accountId);
-    const chat = db?.chats[chatMid] ?? readStoredChatById(accountId, chatMid);
-    if (chat) chat.unreadCount = 0;
-    sqlite
-      .transaction(() => {
-        writeLocalReadPosition(accountId, chatMid, messageId, at);
-        if (chat) writeStoredChat(accountId, chat);
-        markMessagesReadThrough(accountId, chatMid, messageId);
-      })
-      .immediate();
-    if (db) applyLocalReadWatermark(db.messages[chatMid] ?? {}, messageId);
-    if (db) {
-      db.meta.localReadUpTo = { ...db.meta.localReadUpTo, [chatMid]: { messageId, at } };
-      if (chat) db.chats[chatMid] = chat;
-    }
-    return;
-  }
-  const db = await getDb(accountId);
-  const current =
-    readerMid === "self"
-      ? db.meta.localReadUpTo?.[chatMid]?.messageId
-      : db.meta.readCursors?.[chatMid]?.[readerMid]?.messageId;
+  await ensureChatDbImported(accountId);
+  const current = readLocalReadPosition(accountId, chatMid)?.messageId;
   try {
     if (current && BigInt(current) > BigInt(messageId)) return;
   } catch {
     /* replace malformed legacy cursor */
   }
   const at = new Date().toISOString();
-  db.meta.readCursors = {
-    ...db.meta.readCursors,
-    [chatMid]: { ...(db.meta.readCursors?.[chatMid] ?? {}), [readerMid]: { messageId, at } },
-  };
-
-  if (readerMid === "self") {
-    db.meta.localReadUpTo = { ...db.meta.localReadUpTo, [chatMid]: { messageId, at } };
+  const db = memory.get(accountId);
+  const chat = db?.chats[chatMid] ?? readStoredChatById(accountId, chatMid);
+  if (chat) chat.unreadCount = 0;
+  sqlite
+    .transaction(() => {
+      writeLocalReadPosition(accountId, chatMid, messageId, at);
+      if (chat) writeStoredChat(accountId, chat);
+      markMessagesReadThrough(accountId, chatMid, messageId);
+    })
+    .immediate();
+  if (db) {
     applyLocalReadWatermark(db.messages[chatMid] ?? {}, messageId);
-    const chat = db.chats[chatMid];
-    if (chat) chat.unreadCount = 0;
-  } else {
-    for (const message of Object.values(db.messages[chatMid] ?? {})) {
-      if (!message.isMyMessage) continue;
-      try {
-        if (BigInt(message.id) <= BigInt(messageId)) {
-          message.readBy = [...new Set([...(message.readBy ?? []), readerMid])];
-          message.readAtBy = { ...(message.readAtBy ?? {}), [readerMid]: at };
-          message.readCount = Math.max(message.readCount ?? 0, message.readBy.length);
-        }
-      } catch {
-        /* local/non-numeric IDs cannot be ranged */
-      }
-    }
+    db.meta.localReadUpTo = { ...db.meta.localReadUpTo, [chatMid]: { messageId, at } };
+    if (chat) db.chats[chatMid] = chat;
   }
-  // The cursor is authoritative even when the affected messages are not in
-  // the hot page. Persist the message-side receipt changes without loading
-  // the whole conversation.
-  if (readerMid === "self") {
-    const sqlite = openSqlite(accountId);
-    try {
-      sqlite.run(
-        "UPDATE messages SET payload = json_set(payload, '$.seen', 1) WHERE chat_mid = ? AND is_deleted = 0 AND is_my_message = 0 AND CAST(id AS INTEGER) <= CAST(? AS INTEGER)",
-        [chatMid, messageId],
-      );
-    } finally {
-      closeSqlite(sqlite);
-    }
-  }
-  scheduleSave(accountId);
 }
 
 /** レコードは保持したまま、通常の取得結果からだけ隠す削除。復元可能。 */

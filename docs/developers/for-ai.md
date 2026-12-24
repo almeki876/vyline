@@ -58,11 +58,10 @@ Vyline/
   backend/          Hono BFF (ロジック: service/lineService.ts)
   packages/
     protocol/       → GIT SUBMODULE (= github.com/almeki876/vyline-api)
-    plugin/         → GIT SUBMODULE (= github.com/nezumi0627/vyline-plugin) — sdk/ + examples/
+    plugin-sdk/     workspace パッケージ（vyline-plugin リポジトリが元で、submodule ではない）
     themes/         → GIT SUBMODULE (= github.com/nezumi0627/vyline-theme) — VyTheme プリセット
     line-types/     Thrift 型定義（生成物に準拠）
 examples/
-  plugins/          plugin SDK の開発サンプル（現行版の導入手順ではない）
   api/              BFF API サンプルスクリプト
 docs/
   developers/       このガイド群
@@ -71,7 +70,7 @@ docs/
 ## 6. コマンド
 
 | 目的 | コマンド |
-|---|---|
+| --- | --- |
 | 全体型チェック | `bun run typecheck` |
 | Lint | `bun run lint` |
 | 単体テスト | `bun test` |
@@ -89,10 +88,7 @@ docs/
 
 ### プラグイン関連
 
-- SDK・サンプル: **vyline-plugin サブモジュール** (`Vyline/packages/plugin`) 内で変更 → コミット & push → 本 repo でポインタ更新
-- ランタイム: `backend/src/line/pluginRuntime.ts`
-- レジストリ: `pluginManager.ts`（manifest 検出・状態永続化）
-- 権限を増やす場合は SDK の `PluginPermission` と runtime の強制を両方更新
+- 旧プラグイン基盤（vyline-plugin サブモジュール / pluginRuntime / pluginManager）は削除済み。現行のプラグイン管理 API（`GET /api/plugins` など）と設定画面（プラグイン）は存在し、仕様は [plugin-system.md](./plugin-system.md) を参照すること。
 
 ### プロトコル変更
 

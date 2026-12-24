@@ -2,16 +2,10 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "bun": false,
   "ignoreBinaries": ["lychee"],
-  "ignore": ["Vyline/packages/protocol/**", "tools/**", "Vyline/cloudflare/**"],
+  "ignore": ["Vyline/packages/protocol/**", "tools/**", "Vyline/cloudflare/**", "examples/**"],
   "workspaces": {
     ".": {
-      "entry": [
-        "scripts/*.ts",
-        "examples/**/*.ts",
-        "Vyline/packages/plugin/examples/**/*.ts",
-        "Vyline/website/*.js"
-      ],
-      "ignoreDependencies": ["@vyline/plugin-sdk"]
+      "entry": ["scripts/*.ts", "examples/**/*.ts", "Vyline/website/*.js"]
     },
     "Vyline/backend": {
       "entry": ["src/tools/*.ts", "src/**/*.test.ts", "src/**/*.fixture.ts"],

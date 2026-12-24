@@ -58,7 +58,7 @@
 <figure class="architecture-map architecture-data-flow" role="group" aria-labelledby="profile-flow-title">
 <figcaption id="profile-flow-title">プロフィールの変更がLINEへ届くまで</figcaption>
 <div class="architecture-layer">
-<div class="architecture-node architecture-frontend"><small>01 · HTTP REQUEST</small><strong>PATCH /line/:id/updateProfileAttributes</strong><span><code>displayName</code> を送る</span></div>
+<div class="architecture-node architecture-frontend"><small>01 · HTTP REQUEST</small><strong>PATCH /api/line/:id/updateProfileAttributes</strong><span><code>displayName</code> を送る</span></div>
 <div class="architecture-down"><span>backend route</span><b aria-hidden="true">↓</b></div>
 <div class="architecture-node architecture-backend"><small>02 · SERVICE</small><strong>lineService.updateMyProfile</strong><span>アカウントとセッションを解決</span></div>
 <div class="architecture-down"><span>domain facade</span><b aria-hidden="true">↓</b></div>
@@ -81,9 +81,9 @@
 </section>
 <section class="directory-group directory-backend" aria-labelledby="directory-backend-title">
 <h3 id="directory-backend-title">アプリケーション層</h3>
-<div class="directory-entry"><code>backend/api/</code><span>Hono routers</span></div>
-<div class="directory-entry"><code>backend/service/</code><span>lineService などの業務処理</span></div>
-<div class="directory-entry"><code>backend/line/</code><span>clientManager とセッション</span></div>
+<div class="directory-entry"><code>backend/src/api/</code><span>Hono routers</span></div>
+<div class="directory-entry"><code>backend/src/service/</code><span>lineService などの業務処理</span></div>
+<div class="directory-entry"><code>backend/src/line/</code><span>clientManager とセッション</span></div>
 </section>
 <section class="directory-group directory-protocol" aria-labelledby="directory-protocol-title">
 <h3 id="directory-protocol-title">LINE通信</h3>

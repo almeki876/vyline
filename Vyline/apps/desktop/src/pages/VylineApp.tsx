@@ -10,8 +10,10 @@ import { FloatNotice } from "../components/float-notice.js";
 import { TosConsentGate } from "../components/tos-consent.js";
 import { hasTosConsent } from "../lib/tosConsent.js";
 import { api } from "../api/client.js";
-import { VylineSetup } from "../components/vyline-setup.js";
 
+const VylineSetup = lazy(() =>
+  import("../components/vyline-setup.js").then((module) => ({ default: module.VylineSetup })),
+);
 const HubHome = lazy(() =>
   import("../components/hub-home.js").then((module) => ({ default: module.HubHome })),
 );
@@ -31,6 +33,7 @@ export function VylineApp() {
   const accounts = useAuthStore((s) => s.accounts);
   const activeAccountId = useAuthStore((s) => s.activeAccountId);
   const bootstrap = useAuthStore((s) => s.bootstrap);
+  const openLogin = useAuthStore((s) => s.openLogin);
   const screen = useStore((s) => s.screen);
   const setScreen = useStore((s) => s.setScreen);
   const navigate = useNavigate();
@@ -68,7 +71,7 @@ export function VylineApp() {
   // setScreen("login") したら、画面の状態を戻して /login へ移す（戻るで元の画面へ）
   useEffect(() => {
     if (screen !== "login") return;
-    setScreen("home");
+    setScreen("hub");
     navigate("/login");
   }, [screen, setScreen, navigate]);
 
@@ -158,8 +161,18 @@ export function VylineApp() {
         </p>
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => {
+            openLogin("manual", setupAccountId);
+            navigate("/login");
+          }}
           className="rounded-xl bg-[var(--vy-accent)] px-4 py-2 text-sm font-semibold text-[var(--vy-accent-contrast)]"
+        >
+          {uiText("ログイン画面へ")}
+        </button>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-xl border border-[var(--vy-border)] px-4 py-2 text-sm font-semibold text-[var(--vy-text)]"
         >
           {uiText("再読み込み")}
         </button>
@@ -169,12 +182,14 @@ export function VylineApp() {
 
   if (!setupDone && setupNeeded && mid && /^u[0-9a-f]{32}$/i.test(mid)) {
     return (
-      <VylineSetup
-        mid={mid}
-        accountId={setupAccountId}
-        profileName={profileName}
-        onComplete={() => setSetupDone(true)}
-      />
+      <Suspense fallback={null}>
+        <VylineSetup
+          mid={mid}
+          accountId={setupAccountId}
+          profileName={profileName}
+          onComplete={() => setSetupDone(true)}
+        />
+      </Suspense>
     );
   }
   return (
@@ -182,14 +197,14 @@ export function VylineApp() {
       <ThemeApplier />
       {indexing?.active && <FloatNotice>{indexing.label}</FloatNotice>}
       {notice && !indexing?.active && <FloatNotice>{notice}</FloatNotice>}
-      {screen === "home" && showUpdateNote && (
+      {screen === "hub" && showUpdateNote && (
         <div className="vy-screen-enter h-full">
           <Suspense fallback={null}>
             <HubHome />
           </Suspense>
         </div>
       )}
-      {(screen === "chat" || screen === "updater" || (screen === "home" && !showUpdateNote)) && (
+      {(screen === "chat" || screen === "updater" || (screen === "hub" && !showUpdateNote)) && (
         <div className="vy-screen-enter h-full">
           <ChatShell />
         </div>

@@ -12,7 +12,8 @@
     "pr:video:openscreen": "bun scripts/record-pr-video-openscreen.ts",
     "pr:video:live": "bun scripts/record-pr-video-live.ts",
     "pr:video:demo": "bun scripts/record-pr-demo-clips.ts",
-    "pr:video:clips": "bun scripts/record-pr-demo-clips.ts"
+    "pr:video:clips": "bun scripts/record-pr-demo-clips.ts",
+    "perf:bundle": "node scripts/bundle-report.mjs"
   },
   "dependencies": {
     "@vyline/themes": "workspace:*",
@@ -36,6 +37,6 @@
     "postcss": "^8.5.23",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   }
 }

@@ -9,7 +9,7 @@ LINE Desktop / Mobile とのリアルタイム同期には2つの経路が存在
 Vyline の主要な受信パス。
 
 ```text
-GET /line/:accountId/fetchOperations?cursor=N
+GET /api/line/:accountId/fetchOperations?cursor=N
 ```
 
 - `backend/src/line/talkEventBuffer.ts` で **インメモリバッファ** にイベントを蓄積
@@ -20,7 +20,7 @@ GET /line/:accountId/fetchOperations?cursor=N
 ### イベント種別
 
 | kind | 説明 | ハンドラ |
-|------|------|----------|
+| ------ | ------ | ---------- |
 | `message` | 新着メッセージ | `mergeIncomingMessages` |
 | `revoke` | メッセージ取り消し | `applyRevoked` |
 | `read` | 既読通知 | `refreshReadReceipts` (force) |
@@ -45,7 +45,7 @@ HTTP/2 の `/PUSH/1/subs` エンドポイントでサーバーから即座にイ
 `pushTalkEvent` / `handleTalkOperation` で処理される主要な Operation type:
 
 | type | 数値 | 説明 |
-|------|------|------|
+| ------ | ------ | ------ |
 | `RECEIVE_MESSAGE` | 26 | 新着メッセージ (push) |
 | `SEND_MESSAGE_RECEIPT` | 27 | 送信 receipt |
 | `RECEIVE_MESSAGE_RECEIPT` | 28 | 受信 receipt |

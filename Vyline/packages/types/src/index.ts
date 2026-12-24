@@ -67,9 +67,11 @@ export interface VylineCachedGroup {
 }
 
 export * from "./accountFeatures.js";
+export * from "./contentTypes.js";
 export * from "./unsendPolicy.js";
 export * from "./callVideo.js";
 export * from "./callRecording.js";
+export * from "./readIntervalsV4.js";
 
 // ─── Chat ─────────────────────────────────────
 
@@ -255,7 +257,16 @@ export type TalkPollEvent =
       receivedAt?: number;
     }
   | { kind: "call:end"; seq: number; chatMid: string; durationSec?: number; callMid?: string }
-  | { kind: "call:cancel"; seq: number; chatMid: string; callerMid: string; callMid?: string };
+  | { kind: "call:cancel"; seq: number; chatMid: string; callerMid: string; callMid?: string }
+  | {
+      kind: "membership";
+      seq: number;
+      chatMid: string;
+      event: "invited" | "joined" | "left" | "kicked";
+      targetMid?: string;
+    }
+  | { kind: "chat:update"; seq: number; chatMid: string }
+  | { kind: "announce"; seq: number; chatMid: string; text: string };
 export type EventsPollResponse = ApiResult<{
   cursor: number;
   events: TalkPollEvent[];

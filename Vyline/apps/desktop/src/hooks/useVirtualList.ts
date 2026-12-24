@@ -46,6 +46,11 @@ function outerHeight(el: HTMLElement): number {
   return el.offsetHeight + top + bottom;
 }
 
+/** コンテナの最下部スクロール位置。内容がビューポートに収まるときは 0。 */
+export function maxScrollTop(el: HTMLElement): number {
+  return Math.max(0, el.scrollHeight - el.clientHeight);
+}
+
 export function useVirtualList<T>({
   rows,
   estimateHeight,
@@ -74,7 +79,7 @@ export function useVirtualList<T>({
     if (!el) return;
 
     if (keepBottomRef.current && !autoScrollInFlightRef.current) {
-      el.scrollTo({ top: Math.max(0, el.scrollHeight - el.clientHeight), behavior: "auto" });
+      el.scrollTo({ top: maxScrollTop(el), behavior: "auto" });
       return;
     }
 
@@ -106,8 +111,7 @@ export function useVirtualList<T>({
     // 自動で最下部を維持している最中でも、利用者が上へ動かしたら即座に解除する。
     // wheel/pointer イベントだけではスクロールバー操作を取りこぼすため、位置差分でも判定する。
     if (keepBottomRef.current && !autoScrollInFlightRef.current) {
-      const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-      if (el.scrollTop < maxScrollTop - 2) {
+      if (el.scrollTop < maxScrollTop(el) - 2) {
         anchorRef.current = null;
         keepBottomRef.current = false;
       }
@@ -116,28 +120,16 @@ export function useVirtualList<T>({
   }, []);
 
   // 可視ウィンドウを二分探索で算出
-  const visible = useMemo(() => {
-    const el = containerRef.current;
-    const viewportH = el?.clientHeight ?? 600;
-    const buffer = overscan * 60;
-    const start = scrollTop - buffer;
-    const end = scrollTop + viewportH + buffer;
-
-    let lo = 0;
-    let hi = offsets.offsets.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (offsets.offsets[mid]! < start) lo = mid + 1;
-      else hi = mid;
-    }
-    const startIdx = lo;
-
-    let endIdx = startIdx;
-    while (endIdx < offsets.offsets.length && offsets.offsets[endIdx]! < end) endIdx++;
-    endIdx = Math.min(endIdx + 1, offsets.offsets.length);
-
-    return { startIdx, endIdx };
-  }, [scrollTop, offsets, overscan]);
+  const visible = useMemo(
+    () =>
+      calculateVisibleRange(
+        offsets.offsets,
+        scrollTop,
+        containerRef.current?.clientHeight ?? 600,
+        overscan,
+      ),
+    [scrollTop, offsets, overscan],
+  );
 
   const measure = useCallback(
     (key: string, el: HTMLElement | null) => {
@@ -301,9 +293,8 @@ export function useVirtualList<T>({
     anchorRef.current = null;
     keepBottomRef.current = true;
     const scroll = () => {
-      const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
       autoScrollInFlightRef.current = true;
-      el.scrollTo({ top: maxScrollTop, behavior });
+      el.scrollTo({ top: maxScrollTop(el), behavior });
       requestAnimationFrame(() => {
         autoScrollInFlightRef.current = false;
       });

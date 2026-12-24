@@ -1,6 +1,8 @@
 # Vyline MCP Server
 
-Vyline provides the same read-only MCP tools in two ways: as a local Model Context Protocol server over stdio, and as an HTTP endpoint served by the Vyline backend. Both share one tool definition set; only the transport and authentication differ.
+最終更新: 2026-12-18
+
+Vyline provides the same read-only MCP tools in two ways: as a local Model Context Protocol server over stdio, and as a Streamable HTTP endpoint at `/mcp` served by the Vyline backend. Both share one tool definition set; only the transport and authentication differ. MCP clients launch the stdio process; the stdio server itself does not open a network listener. See [Public API](./public-api.md#mcp-over-http) for the HTTP endpoint.
 
 ## Start
 
@@ -39,7 +41,7 @@ Set `VYLINE_MCP_ENABLED=false` to disable the endpoint. `VYLINE_MCP_SCOPES` limi
 ## Tools
 
 | Tool | Data source | Network |
-|---|---|---|
+| --- | --- | --- |
 | `list_accounts` | Local saved account list | No |
 | `get_profile` | Selected account profile | Yes, if not cached |
 | `get_contact_profile` | Selected contact | Yes, if not cached |
@@ -53,7 +55,7 @@ History page sizes are capped at 100 messages and receipt lookups at 100. Histor
 
 - stdio grants the connected MCP host the same local account access as the Vyline process. Connect only MCP clients you trust.
 - LINE data tools do not send messages, revoke messages, mark chats read, or change settings. Online tools may establish a session and save a refreshed local session token when the MCP process exits.
-- The stdio server does not bind to a network interface. The HTTP endpoint is served by the backend and always requires authentication as described above; it never serves unauthenticated remote requests.
+- The stdio server does not bind to a network interface. The HTTP endpoint is served separately by the backend at `/mcp` and always requires authentication as described above (Cloudflare Access JWT, API bearer token, or a server-verified loopback request; see [Public API](./public-api.md#mcp-over-http)); it never serves unauthenticated remote requests.
 - MCP protocol output uses stdout; application logs go to stderr.
 - Online tools use only the explicitly selected saved account and disable background session watchers.
 

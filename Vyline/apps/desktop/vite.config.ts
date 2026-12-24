@@ -22,6 +22,25 @@ export default defineConfig({
     __VYLINE_COMMIT_SHA__: JSON.stringify(buildCommitSha()),
   },
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Split the large framework/vendor code out of the entry chunk so it
+        // parses in parallel and stays cacheable across app-only updates.
+        // Packages only reachable via lazy routes (e.g. qrcode.react) are left
+        // to default splitting so they stay lazily loaded.
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/\/(react|react-dom|scheduler)\//.test(id)) return "vendor-react";
+          if (/\/react-router(-dom)?\//.test(id)) return "vendor-router";
+          if (/\/(react-)?i18next\//.test(id)) return "vendor-i18n";
+          if (/\/(zustand|use-sync-external-store)\//.test(id)) return "vendor-state";
+          if (/\/(tailwind-merge|clsx)\//.test(id)) return "vendor-utils";
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": resolve(__dirname, "src"),
@@ -37,7 +56,8 @@ export default defineConfig({
       // 正本として公開するため、ここで prefix を削ると設定・引継ぎ・診断 API が 404 になる。
       "/api": {
         target: process.env.VYLINE_BACKEND_URL ?? "http://127.0.0.1:3001",
-        timeout: 60_000,
+        // timeout を設けると Bun 上の vite では activity に関係なく 60s で切断され、
+        // events/stream (SSE) が heartbeat 中でも死ぬ。長寿命接続を許容するため cap は置かない。
       },
       // 通話 WS は同一オリジン (/line/...) へ接続するため、開発時は backend へ
       // WebSocket ごと中継する。本番では backend が同一ポートで配信する。

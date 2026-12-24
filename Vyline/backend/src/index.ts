@@ -6,6 +6,7 @@
 
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -19,7 +20,8 @@ import { agentIRouter } from "./api/agentI.js";
 import { debugRouter } from "./api/debug.js";
 import { cdnRouter } from "./api/cdn.js";
 import { publicRouter } from "./api/public.js";
-import { mcpRouter } from "./mcp/router.js";
+import { mcpRouter } from "./api/mcp.js";
+import { checkCfAccess, requireCfAccess } from "./api/cfAccess.js";
 import { lineOpenApiSpec } from "./api/openapi.line.js";
 import { getClient, restoreAllSessions } from "./line/clientManager.js";
 import { initVylineProfile } from "./vyline/profileBridge.js";
@@ -27,10 +29,21 @@ import type { CallWsData } from "./call/callManager.js";
 import { ensureCdnCacheDir } from "./storage/cdnAssetCache.js";
 import { ensureMediaStorageDir } from "./storage/mediaStorage.js";
 import { subdeviceRouter } from "./api/subdevices.js";
+import { tailscaleApi } from "./api/tailscale.js";
+import { isPublicPairingRequest, authorizeSubdeviceRoute } from "./security/policies.js";
+import { isSubdeviceAuthRequest, scopedAccount } from "./security/requestScope.js";
 import { getSubdeviceSession } from "./storage/subdeviceStore.js";
+import {
+  LAN_ACCESS,
+  subdeviceBearer as lanSubdeviceBearer,
+  subdeviceInstallationId as lanSubdeviceInstallationId,
+} from "./api/lanSubdeviceAuth.js";
 import { accountSettingsRouter } from "./api/accountSettings.js";
 import { handoffRouter } from "./api/handoff.js";
 import { diagnosticsRouter } from "./api/diagnostics.js";
+import { pushRouter } from "./api/push.js";
+import { pluginsApi } from "./api/plugins.js";
+import { initPlugins } from "./line/pluginPlatform.js";
 import { updaterRouter } from "./api/updater.js";
 import {
   appendDiagnosticToKnownAccounts,
@@ -49,7 +62,9 @@ import { requestDiagnostics } from "./service/requestDiagnostics.js";
 import { isAllowedWebSocketOrigin } from "./remoteAccess.js";
 
 void maintainCallRecordings().catch(() => undefined);
-setInterval(() => { void maintainCallRecordings().catch(() => undefined); }, 60_000).unref();
+setInterval(() => {
+  void maintainCallRecordings().catch(() => undefined);
+}, 60_000).unref();
 
 const PORT = Number(process.env.PORT ?? 3001);
 const MAX_REQUEST_BODY_BYTES = Number(
@@ -57,8 +72,14 @@ const MAX_REQUEST_BODY_BYTES = Number(
     process.env.VYLINE_ANDROID_BACKUP_MAX_BYTES ??
     2 * 1024 * 1024 * 1024,
 );
-const LAN_ACCESS = process.env.VYLINE_LAN_ACCESS === "true";
 const HOST = LAN_ACCESS ? "0.0.0.0" : (process.env.VYLINE_HOST ?? "127.0.0.1");
+if (LAN_ACCESS) {
+  logger.warn(
+    "VYLINE_LAN_ACCESS=true: Vyline listens on all interfaces over plaintext HTTP. " +
+      "Session tokens and message content can be read by anyone on the same network. " +
+      "Prefer Tailscale or a TLS-terminating reverse proxy for remote access.",
+  );
+}
 const CORS_ORIGIN = process.env.VYLINE_CORS_ORIGIN ?? "http://localhost:5173";
 const CORS_ORIGINS = new Set(
   CORS_ORIGIN.split(",")
@@ -84,6 +105,8 @@ const SUBDEVICE_INSTALLATION_COOKIE = "vyline-subdevice-installation-id";
  * そのため、この経路に限って Cookie に複写されたセッションも受け付ける
  * （検証は従来どおり getSubdeviceSession で行い、対象は読み取り専用の
  * CDN キャッシュプロキシのみに限定する）。
+ * 上流の lanSubdeviceAuth はヘッダーと events/stream 用 Cookie だけを見るため、
+ * ここで CDN 画像 GET の場合だけ自フォークの Cookie へフォールバックする。
  */
 function isCdnImageRequest(c: Context): boolean {
   return c.req.method === "GET" && /^\/(?:api\/)?cdn(?:\/|$)/.test(c.req.path);
@@ -107,58 +130,29 @@ function subdeviceCookieValue(c: Context, name: string): string {
 }
 
 function subdeviceInstallationId(c: Context) {
-  const fromHeader = c.req.header("x-vyline-installation-id");
-  if (fromHeader) return fromHeader;
+  const fromLanAuth = lanSubdeviceInstallationId(c);
+  if (fromLanAuth) return fromLanAuth;
   if (!isCdnImageRequest(c)) return undefined;
   return subdeviceCookieValue(c, SUBDEVICE_INSTALLATION_COOKIE) || undefined;
 }
 
 function subdeviceBearer(c: Context) {
-  const auth = c.req.header("authorization") ?? "";
-  if (auth.startsWith("Bearer ")) return auth.slice(7).trim();
+  const fromLanAuth = lanSubdeviceBearer(c);
+  if (fromLanAuth) return fromLanAuth;
   if (!isCdnImageRequest(c)) return "";
   return subdeviceCookieValue(c, SUBDEVICE_SESSION_COOKIE);
 }
 
-function isPublicPairingRequest(path: string, method: string) {
-  if (method === "GET") return /^\/(?:api\/)?auth\/subdevices\/pairing\/[^/]+$/.test(path);
-  return method === "POST" && /^\/(?:api\/)?auth\/subdevices\/pairing\/[^/]+\/complete$/.test(path);
-}
+app.use(
+  "*",
+  cors({
+    origin: allowedCorsOrigin,
+    credentials: true,
+  }),
+);
 
-function isSubdeviceAuthRequest(path: string, method: string) {
-  if (/^\/(?:api\/)?auth\/subdevices(?:\/|$)/.test(path)) return true;
-  // #432: ペアリング直後の画面初期化で必要な一覧だけはサブデバイスにも開く。
-  // 返す中身は auth ルーター側でそのデバイスのアカウント分に絞る。
-  return method === "GET" && /^\/(?:api\/)?auth\/(?:accounts|sessions)$/.test(path);
-}
-
-type AccountScope = { kind: "accountId" | "mid"; value: string };
-
-function scopedAccount(path: string): AccountScope | null {
-  const accountMatch = path.match(/^\/(?:api\/)?(?:line|beta\/agent-i)\/([^/]+)(?:\/|$)/);
-  const midMatch = path.match(/^\/api\/(?:settings\/accounts|handoff|diagnostics)\/([^/]+)(?:\/|$)/);
-  const match = accountMatch ?? midMatch;
-  if (!match) return null;
-  try {
-    return {
-      kind: accountMatch ? "accountId" : "mid",
-      value: decodeURIComponent(match[1]!),
-    };
-  } catch {
-    return { kind: accountMatch ? "accountId" : "mid", value: "" };
-  }
-}
-
-const globalCors = cors({
-  origin: allowedCorsOrigin,
-  credentials: true,
-});
-
-app.use("*", async (c, next) => {
-  // /mcp は独自の CORS（Cloudflare Access / MCP クライアント向け）を router 側で扱う
-  if (c.req.path === "/mcp" || c.req.path.startsWith("/mcp/")) return next();
-  return globalCors(c, next);
-});
+// Cloudflare Access の JWT をバックエンドでも検証する (VYLINE_CF_ACCESS_* 設定時のみ有効)。
+app.use("*", requireCfAccess);
 
 // JSONメディアは互換上Base64を受け取るため、解析前にも総量を制限する。
 // Androidバックアップ等の大きなraw uploadはこの制限対象にしない。
@@ -198,6 +192,19 @@ async function requireLanSubdevice(c: Context, next: () => Promise<void>) {
       return c.json({ ok: false, error: "subdevice account mismatch" }, 403);
     }
   }
+  // /auth・/line 配下は authorizeSubdeviceRoute で経路ごとの可否も見る。
+  // それ以外の /api/* は各ルーターの守り（plugins・updater・subdevice 管理の
+  // local-only、diagnostics/handoff/settings の mid-scope、/v1 独自 Bearer）に任せる。
+  // /api/cdn はサブデバイス側のメディア表示が使うため、ここでは弾かない。
+  if (/^\/(?:api\/)?(?:auth|line)(?:\/|$)/.test(c.req.path)) {
+    const verdict = authorizeSubdeviceRoute(c.req.path, c.req.method, device.accountId);
+    if (verdict === "unauthorized") {
+      return c.json({ ok: false, error: "subdevice authentication required" }, 401);
+    }
+    if (verdict === "forbidden") {
+      return c.json({ ok: false, error: "subdevice route forbidden" }, 403);
+    }
+  }
   return next();
 }
 
@@ -206,11 +213,9 @@ async function requireLocalOnLan(c: Context, next: () => Promise<void>) {
   return c.json({ ok: false, error: "local request required" }, 403);
 }
 
-app.use("/line/*", requireLanSubdevice);
-app.use("/line/:accountId/proxy", requireLocalOnLan);
-app.use("/beta/agent-i/*", requireLanSubdevice);
-app.use("/debug/*", requireLocalOnLan);
+app.use("/metrics", requireLocalOnLan);
 app.use("/api/line/:accountId/proxy", requireLocalOnLan);
+app.use("/api/tailscale/*", requireLocalOnLan);
 
 app.use("/api/*", async (c, next) => {
   if (!LAN_ACCESS || c.req.header("x-vyline-local-request") === "1") return next();
@@ -220,12 +225,6 @@ app.use("/api/*", async (c, next) => {
     if (!isSubdeviceAuthRequest(c.req.path, c.req.method)) return requireLocalOnLan(c, next);
     return requireLanSubdevice(c, next);
   }
-  return requireLanSubdevice(c, next);
-});
-app.use("/auth/*", async (c, next) => {
-  if (!LAN_ACCESS || c.req.header("x-vyline-local-request") === "1") return next();
-  if (isPublicPairingRequest(c.req.path, c.req.method)) return next();
-  if (!isSubdeviceAuthRequest(c.req.path, c.req.method)) return requireLocalOnLan(c, next);
   return requireLanSubdevice(c, next);
 });
 
@@ -260,12 +259,22 @@ app.get("/api/v1/status", (c) =>
 const metricsState = { requests: 0, errors: 0 };
 const cpuBaseline = process.cpuUsage();
 app.use("*", async (c, next) => {
-  await next();
-  if (c.req.path === "/metrics") return;
-  metricsState.requests++;
-  if (c.res.status >= 500) metricsState.errors++;
+  // Hono v5 では下流で throw されると next() が reject する。エラー応答も数えるため
+  // 例外を捕まえて集計してから再 throw する。
+  let thrown: unknown;
+  try {
+    await next();
+  } catch (err) {
+    thrown = err;
+  }
+  if (c.req.path !== "/metrics") {
+    metricsState.requests++;
+    const status = thrown ? (thrown instanceof HTTPException ? thrown.status : 500) : c.res.status;
+    if (status >= 500) metricsState.errors++;
+  }
+  if (thrown) throw thrown;
 });
-app.get("/metrics", (c) => {
+app.get("/metrics", (_c) => {
   const mem = process.memoryUsage();
   const cpu = process.cpuUsage(cpuBaseline);
   const body = [
@@ -293,16 +302,10 @@ app.get("/metrics", (c) => {
     headers: { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" },
   });
 });
-app.route("/auth", authRouter);
-app.route("/line", lineRouter);
-app.route("/beta/agent-i", agentIRouter);
-app.route("/debug", debugRouter);
-app.route("/cdn", cdnRouter);
-
-// セルフホスト用: /api プレフィックス付きでも同じルーターへ届ける
-// （フロントは dev では Vite proxy、本番では同オリジンの /api を使う）
+// BFF・管理系は /api プレフィックスのみで提供する（フロントは BASE="/api"）。
+// 素の /auth・/line・/beta/agent-i・/debug・/cdn マウントは廃止した。
+// 通話 WebSocket だけは例外で、Hono の外で /line/:accountId/call/ws を受ける。
 app.route("/api/auth", authRouter);
-app.route("/auth/subdevices", subdeviceRouter);
 app.route("/api/auth/subdevices", subdeviceRouter);
 app.route("/api/line", lineRouter);
 app.route("/api/beta/agent-i", agentIRouter);
@@ -312,12 +315,15 @@ app.route("/api/settings/accounts", accountSettingsRouter);
 app.route("/api/handoff", handoffRouter);
 app.route("/api/diagnostics", diagnosticsRouter);
 app.route("/api/updater", updaterRouter);
-
-// 標準 MCP（HTTP /mcp、Cloudflare Access JWT / Bearer トークン / ローカル loopback 認証）
-app.route("/mcp", mcpRouter);
+app.route("/api/tailscale", tailscaleApi);
+app.route("/api/push", pushRouter);
+app.route("/api/plugins", pluginsApi);
 
 // 公開 REST API（Bearer トークン認証）
 app.route("/v1", publicRouter);
+// 標準 MCP（HTTP /mcp、上流実装。Bearer トークン認証。VYLINE_CF_ACCESS_*
+// 設定時は requireCfAccess が Cloudflare Access JWT も検証する）
+app.route("/mcp", mcpRouter);
 app.route("/api/v1", publicRouter);
 
 // OpenAPI 仕様
@@ -344,7 +350,7 @@ app.get("/openapi.json", (c) => c.json(lineOpenApiSpec));
 app.get("/docs", (c) => docsHtml(c));
 app.get("/swagger", (c) => docsHtml(c));
 
-function docsHtml(c: Context): Response {
+function docsHtml(_c: Context): Response {
   const html = `<!doctype html>
 <html lang="ja">
   <head>
@@ -360,10 +366,10 @@ function docsHtml(c: Context): Response {
       window.onload = () =>
         SwaggerUIBundle({
           urls: [
-            { name: "BFF API (/line)", url: "/openapi.json" },
+            { name: "BFF API (/api/line)", url: "/openapi.json" },
             { name: "Public API (/v1)", url: "/openapi.yaml" },
           ],
-          "urls.primaryName": "BFF API (/line)",
+          "urls.primaryName": "BFF API (/api/line)",
           dom_id: "#swagger",
           deepLinking: true,
           presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
@@ -468,6 +474,9 @@ logger.info(
   "starting Vyline backend",
 );
 
+// 有効なプラグインを起動時に読み込む (個別の失敗は initPlugins 側で隔離される)。
+void initPlugins();
+
 process.on("unhandledRejection", (reason) => {
   const msg = reason instanceof Error ? reason.message : String(reason);
   const code = reason instanceof Error ? ((reason as NodeJS.ErrnoException).code ?? "") : "";
@@ -504,6 +513,9 @@ await initializeDiagnostics().catch((err) => logger.warn({ err }, "diagnostics s
 void ensureCdnCacheDir().catch(() => undefined);
 void ensureMediaStorageDir().catch(() => undefined);
 void import("./tailscale.js").then((m) => m.startTailscaleWatcher(PORT)).catch(() => undefined);
+void import("./tailscaleSidecar.js")
+  .then((m) => m.startTailscaleSidecar(PORT))
+  .catch(() => undefined);
 
 restoreAllSessions().catch((err) => {
   logger.warn({ err }, "session restore had errors");
@@ -539,6 +551,9 @@ export default {
       if (!isAllowedWebSocketOrigin(request, CORS_ORIGINS)) {
         return new Response("websocket origin not allowed", { status: 403 });
       }
+      // 通話 WebSocket は Hono の外で受けるため、Access 検証もここで行う。
+      const cfRejection = await checkCfAccess(request);
+      if (cfRejection) return cfRejection;
       let accountId: string;
       try {
         accountId = decodeURIComponent(m[1]!);

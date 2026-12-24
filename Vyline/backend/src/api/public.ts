@@ -7,17 +7,18 @@
  * トークン管理（POST/GET/DELETE /v1/tokens）は VYLINE_API_ADMIN_SECRET で保護。
  */
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { childLogger } from "../logger.js";
 import {
   listTokens,
   createToken,
-  validateToken,
   revokeToken,
   tokenAllowsAccount,
 } from "../storage/apiTokenStore.js";
 import type { ApiToken } from "../storage/apiTokenStore.js";
+import { requireAccount, requireApiToken, requireScope } from "./tokenAuth.js";
 import { listAccounts as listLineAccounts } from "../line/clientManager.js";
 import {
   fetchChats,
@@ -28,69 +29,29 @@ import {
 } from "../service/lineService.js";
 
 const log = childLogger("public-api");
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 300;
-const RATE_LIMIT_MAX_KEYS = 4_096;
-const rateWindows = new Map<string, { startedAt: number; count: number }>();
-
-function pruneRateWindows(now: number): void {
-  if (rateWindows.size <= RATE_LIMIT_MAX_KEYS) return;
-  for (const [key, window] of rateWindows) {
-    if (now - window.startedAt >= RATE_LIMIT_WINDOW_MS) rateWindows.delete(key);
-  }
-  if (rateWindows.size <= RATE_LIMIT_MAX_KEYS) return;
-  const oldest = [...rateWindows.entries()]
-    .sort(([, left], [, right]) => left.startedAt - right.startedAt)
-    .slice(0, rateWindows.size - RATE_LIMIT_MAX_KEYS);
-  for (const [key] of oldest) rateWindows.delete(key);
-}
 
 export const publicRouter = new Hono();
 
 // ─── 認証ヘルパー ──────────────────────────────────
 
-/** Bearer トークン認証。失敗時は Response を返す */
+// Bearer トークン認証・スコープ/アカウント確認・レート制限は
+// api/tokenAuth.ts に共通化した (MCP over HTTP と合算で効く)。
+
+/**
+ * 互換用: 自フォークの旧 MCP ルーター (mcp/router.ts) が import する。
+ * 実体は tokenAuth.requireApiToken で、レート制限も /v1・/mcp と合算される。
+ */
 export async function requireToken(c: Context<any>): Promise<{ token: ApiToken } | Response> {
-  const auth = c.req.header("authorization") ?? "";
-  const tokenStr = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (!tokenStr) {
-    return c.json({ ok: false, error: "Authorization required" }, 401);
-  }
-  const apiToken = await validateToken(tokenStr);
-  if (!apiToken) {
-    return c.json({ ok: false, error: "Invalid or revoked token" }, 401);
-  }
-  const rateKey = apiToken.tokenHash ?? apiToken.name;
-  const now = Date.now();
-  pruneRateWindows(now);
-  const current = rateWindows.get(rateKey);
-  if (!current || now - current.startedAt >= RATE_LIMIT_WINDOW_MS) {
-    rateWindows.set(rateKey, { startedAt: now, count: 1 });
-  } else {
-    current.count += 1;
-    if (current.count > RATE_LIMIT_MAX_REQUESTS) {
-      c.header(
-        "Retry-After",
-        String(Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - current.startedAt)) / 1000))),
-      );
-      return c.json({ ok: false, error: "rate limit exceeded" }, 429);
-    }
-  }
-  return { token: apiToken };
+  const auth = await requireApiToken(c);
+  if (auth instanceof Response) return auth;
+  return { token: auth.token };
 }
 
-/** 管理者認証（VYLINE_API_ADMIN_SECRET）。失敗時は Response を返す */
-function requireScope(c: Context<any>, token: ApiToken, scope: "read" | "write"): true | Response {
-  if (!token.scopes.includes(scope))
-    return c.json({ ok: false, error: `token requires ${scope} scope` }, 403);
-  return true;
-}
-
-function requireAccount(c: Context<any>, token: ApiToken, accountId: string): true | Response {
-  if (!tokenAllowsAccount(token, accountId)) {
-    return c.json({ ok: false, error: "token is not authorized for this account" }, 403);
-  }
-  return true;
+/** 秘密情報の定数時間比較（長さの違いを吸収するためハッシュ同士で比べる）。 */
+function secretEquals(a: string, b: string): boolean {
+  const da = createHash("sha256").update(a, "utf8").digest();
+  const db = createHash("sha256").update(b, "utf8").digest();
+  return timingSafeEqual(da, db);
 }
 
 function requireAdmin(c: Context<any>): true | Response {
@@ -98,13 +59,14 @@ function requireAdmin(c: Context<any>): true | Response {
   if (!adminSecret) {
     return c.json(
       { ok: false, error: "Admin API not configured (set VYLINE_API_ADMIN_SECRET)" },
-      403,
+      503,
     );
   }
   const auth = c.req.header("authorization") ?? "";
   const secret = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (secret !== adminSecret) {
-    return c.json({ ok: false, error: "Invalid admin secret" }, 403);
+  if (!secretEquals(secret, adminSecret)) {
+    c.header("WWW-Authenticate", "Bearer");
+    return c.json({ ok: false, error: "Invalid admin secret" }, 401);
   }
   return true;
 }
@@ -135,7 +97,7 @@ function handlePublicError(err: unknown, c: Context<any>): Response {
 
 /** GET /v1/accounts — ログイン中アカウント一覧 */
 publicRouter.get("/accounts", async (c) => {
-  const auth = await requireToken(c);
+  const auth = await requireApiToken(c);
   if (auth instanceof Response) return auth;
 
   const permission = requireScope(c, auth.token, "read");
@@ -151,7 +113,7 @@ publicRouter.get("/accounts", async (c) => {
 
 /** GET /v1/accounts/:accountId/getMessageBoxes — チャット一覧 */
 publicRouter.get("/accounts/:accountId/getMessageBoxes", async (c) => {
-  const auth = await requireToken(c);
+  const auth = await requireApiToken(c);
   if (auth instanceof Response) return auth;
 
   const permission = requireScope(c, auth.token, "read");
@@ -174,7 +136,7 @@ publicRouter.get("/accounts/:accountId/getMessageBoxes", async (c) => {
 
 /** GET /v1/accounts/:accountId/getPreviousMessagesV2WithRequest/:chatMid — メッセージ履歴 */
 publicRouter.get("/accounts/:accountId/getPreviousMessagesV2WithRequest/:chatMid", async (c) => {
-  const auth = await requireToken(c);
+  const auth = await requireApiToken(c);
   if (auth instanceof Response) return auth;
 
   const permission = requireScope(c, auth.token, "read");
@@ -206,7 +168,7 @@ publicRouter.get("/accounts/:accountId/getPreviousMessagesV2WithRequest/:chatMid
 
 /** POST /v1/accounts/:accountId/sendMessage/:chatMid — メッセージ送信 */
 publicRouter.post("/accounts/:accountId/sendMessage/:chatMid", async (c) => {
-  const auth = await requireToken(c);
+  const auth = await requireApiToken(c);
   if (auth instanceof Response) return auth;
 
   const permission = requireScope(c, auth.token, "write");
@@ -240,7 +202,7 @@ publicRouter.post("/accounts/:accountId/sendMessage/:chatMid", async (c) => {
 
 /** GET /v1/accounts/:accountId/fetchOperations — Talk Push バッファから新着取得 */
 publicRouter.get("/accounts/:accountId/fetchOperations", async (c) => {
-  const auth = await requireToken(c);
+  const auth = await requireApiToken(c);
   if (auth instanceof Response) return auth;
 
   const accountId = c.req.param("accountId");

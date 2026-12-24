@@ -16,15 +16,16 @@ import { createMarkReadRetry } from "./markReadRetry.js";
 
 import { useStore } from "../lib/store.js";
 import { createReadReceiptPrimer } from "./readReceiptPriming.js";
+import { createEventsStream, eventsPollIntervalMs } from "../lib/eventsStream.js";
+import { eventPollCursor } from "../lib/store/runtime.js";
 
-function eventsPollIntervalMs(): number {
+function currentEventsPollIntervalMs(pushLive: boolean): number {
   if (typeof document === "undefined") return 2_000;
-
-  if (document.visibilityState === "hidden") return 60_000;
-
-  if (!document.hasFocus()) return 8_000;
-
-  return 2_000;
+  return eventsPollIntervalMs(
+    document.visibilityState === "hidden" ? "hidden" : "visible",
+    document.hasFocus(),
+    pushLive,
+  );
 }
 
 function chatsPollIntervalMs(): number {
@@ -77,10 +78,25 @@ export function useVylineSync(enabled = true) {
 
     let cancelled = false;
 
+    // backend SSE push: 新着が届いたら pollIncoming を即時呼ぶ（push-triggered pull）。
+    // push が生きている間は定期 poll が大間隔の保険になり、落ちている間は従来間隔に戻る。
+    const eventsPush = createEventsStream({
+      accountId,
+      getCursor: () => eventPollCursor.get(accountId) ?? 0,
+      triggerSync: () => pollIncoming(),
+      // push の生き死にが変わったら予約済みタイマーを張り直す。
+      // 切断時に従来間隔へ即座に戻し、最大 300s の無同期窓を塞ぐ。
+      onLivenessChange: () => {
+        if (cancelled) return;
+        if (eventsTimer) clearTimeout(eventsTimer);
+        scheduleEventsPoll();
+      },
+    });
+
     const scheduleEventsPoll = () => {
       if (cancelled) return;
 
-      const ms = eventsPollIntervalMs();
+      const ms = currentEventsPollIntervalMs(eventsPush.isLive());
 
       // pollIncoming は単一フライト（pollIncomingInflight）で重複実行されない。
       // 遅い delta RPC を待たずに次をスケジュールし、実効ポーリング間隔を一定に保つ。
@@ -134,6 +150,8 @@ export function useVylineSync(enabled = true) {
 
     return () => {
       cancelled = true;
+
+      eventsPush.close();
 
       if (eventsTimer) clearTimeout(eventsTimer);
 
@@ -190,11 +208,22 @@ export function useVylineSync(enabled = true) {
       // tick() は追跡の期限（グループは 15 分）で止まるので、最初の一回は直接取りに行く。
       void refreshReadReceipts(activeChatId);
     });
+    // store の更新規約: messages は要素の書き換え（所属トークや送信者の変更を含む）では
+    // なく必ず新しい配列への置き換えで更新する。そのため参照が同じならスキャン結果は不変で、
+    // それ以外の state 更新（キー入力の下書き等）で全件スキャンが走るのを避けられる。
+    let primedScanRef: ReturnType<typeof useStore.getState>["messages"] | null = null;
+    let primedScanResult = false;
+    const hasOwnMessage = (state: ReturnType<typeof useStore.getState>) => {
+      if (state.messages !== primedScanRef) {
+        primedScanResult = state.messages.some(
+          (m) => m.chatId === activeChatId && m.authorId === "me",
+        );
+        primedScanRef = state.messages;
+      }
+      return primedScanResult;
+    };
     const primeIfVisible = (state: ReturnType<typeof useStore.getState>) =>
-      prime(
-        state.messages.some((m) => m.chatId === activeChatId && m.authorId === "me"),
-        document.visibilityState !== "hidden",
-      );
+      prime(hasOwnMessage(state), document.visibilityState !== "hidden");
     const unsubscribe = useStore.subscribe(primeIfVisible);
     const retryPrimeOnVisibility = () => {
       if (document.visibilityState === "visible") primeIfVisible(useStore.getState());
@@ -217,8 +246,21 @@ export function useVylineSync(enabled = true) {
       () => document.visibilityState !== "hidden",
       () => useStore.getState().markChatRead(activeChatId),
     );
+    // 上の prime と同じく、messages は必ず新しい配列で置き換わるという更新規約に依存し、
+    // 参照が変わらない限り再スキャンしない。
+    let peerScanRef: ReturnType<typeof useStore.getState>["messages"] | null = null;
+    let peerScanResult = false;
+    const hasPeerMessage = (state: ReturnType<typeof useStore.getState>) => {
+      if (state.messages !== peerScanRef) {
+        peerScanResult = state.messages.some(
+          (m) => m.chatId === activeChatId && m.authorId !== "me",
+        );
+        peerScanRef = state.messages;
+      }
+      return peerScanResult;
+    };
     const send = (state: ReturnType<typeof useStore.getState>) => {
-      if (!state.messages.some((m) => m.chatId === activeChatId && m.authorId !== "me")) return;
+      if (!hasPeerMessage(state)) return;
       void retryMarkRead();
     };
     send(useStore.getState());
@@ -240,7 +282,7 @@ export function useVylineSync(enabled = true) {
     if (accountId && !showUpdateNote) {
       const screen = useStore.getState().screen;
 
-      if (screen === "home") setScreen("chat");
+      if (screen === "hub") setScreen("chat");
     }
   }, [enabled, accountId, setAccountId, setScreen, showUpdateNote]);
 

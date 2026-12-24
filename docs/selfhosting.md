@@ -24,8 +24,8 @@ Docker Compose の bind mount（`./data` → `/app/data`、`./storage` → `/app
 
 | データ                       | 場所                                |
 | ---------------------------- | ----------------------------------- |
-| セッション / トークン        | `/app/data/tokens.json`                 |
-| E2EE 鍵 / storage            | `/app/data/storage-<account>.json`      |
+| セッション / トークン        | `/app/data/accounts/<accountId>/credentials.json`（旧 `data/tokens.json` は読み込み・移行互換のみ） |
+| E2EE 鍵 / protocol storage   | `/app/data/accounts/<accountId>/protocol.json`      |
 | チャット履歴                 | `/app/data/accounts/<safe-id>/chatdb.sqlite`（旧 JSON は移行後も保持） |
 | プロフィールキャッシュ       | `/app/data/vyline-cache-<account>.json` |
 | スタンプ / sticon キャッシュ | `/app/data/cdn-cache/`                  |
@@ -82,6 +82,15 @@ Tailscale detected — Vyline accessible via Tailscale {"tailscaleIp":"100.x.y.z
 URL がログに出ても、待受 bind・ファイアウォール・サブデバイスの登録が済んでいなければ接続できません。
 
 > Tailscale は WireGuard ベースのメッシュ VPN で、外部公開やリバースプロキシより簡単かつ安全です。家族や自分専用の閉じたネットワークとして使えます。
+
+## 3a. LAN 平文 HTTP の方針
+
+- **既定は localhost のみ**です。`VYLINE_HOST` の既定値は `127.0.0.1` で、同じ PC からしかアクセスできません。
+- **LAN は明示の opt-in**です。`VYLINE_LAN_ACCESS=true` のときだけ `0.0.0.0` で待ち受け、同一 LAN の端末からアクセスできるようになります。
+- **LAN 通信は平文 HTTP** です。TLS はありません。同じネットワーク上の誰でもセッションやメッセージ内容を読み取れる可能性がある前提で使ってください。信頼できる自宅 LAN 内だけでの利用を想定しています。
+- **遠隔からの API はペアリング済みサブデバイスに限定**されます。未認証の端末からの API 呼び出しは拒否されます（`/auth/subdevices` のペアリングとハートビートを除く）。
+- **外出先からの利用は Tailscale 経由を推奨**します。ポートをインターネットへ直接公開しないでください。公開が要る場合は Cloudflare Access（後述）か、認証付き（Basic 認証など）の TLS 終端リバースプロキシを挟んでください。認証なしのプロキシで同一ホストのループバックへ転送すると、外部からの未認証リクエストがローカル扱いになり、保存済みアカウント一覧などが返ってしまいます。
+- 起動時に LAN モードである旨の警告がログに出ます。設定画面のサブデバイス欄にも同じ注意を表示しています。
 
 ## 3b. ポートフォワード / リバースプロキシ
 
@@ -154,7 +163,7 @@ Cloudflare Access（OTP 認証）
 ## 5. 複数端末の扱い
 
 - **LINE 側の仕様**: LINE のログインセッション数には制限があります。Vyline は `IOSIPAD` 相当のセッションで動くため、公式アプリとの併用状況によっては古いセッションが失効する場合があります。
-- Vyline は複数アカウント対応です。アカウントごとに `./data/tokens.json` に保存され、ログイン画面から切り替えできます。
+- Vyline は複数アカウント対応です。アカウントごとに `./data/accounts/<accountId>/credentials.json` に保存され、ログイン画面から切り替えできます。（旧 `./data/tokens.json` は読み込み・移行互換のみ）
 - セッションが失効した場合は Vyline のログイン画面から再度 QR / Email ログインしてください（過去の履歴は `./data` に残っています）。
 
 ---
