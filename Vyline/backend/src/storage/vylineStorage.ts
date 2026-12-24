@@ -14,7 +14,8 @@ import { writeTextAtomic } from "./safeFile.js";
 import { getDataDir } from "./dataDir.js";
 
 const log = childLogger("VylineStorage");
-const DATA_DIR = getDataDir();
+// Resolve per call: tests re-point VYLINE_DATA_DIR after module evaluation.
+const dataDir = () => getDataDir();
 
 const SAVE_DEBOUNCE_MS = Number(process.env.VYLINE_CACHE_SAVE_MS ?? 350);
 
@@ -34,11 +35,7 @@ export class VylineStorage<T extends object> {
     return join(accountDir(accountId), `vyline-${this.namespace}.json`);
   }
   private legacyPath(accountId: string): string {
-    return join(DATA_DIR, `vyline-${this.namespace}-${accountId}.json`);
-  }
-
-  peek(accountId: string): T | undefined {
-    return this.memory.get(accountId);
+    return join(dataDir(), `vyline-${this.namespace}-${accountId}.json`);
   }
 
   async load(accountId: string): Promise<T> {
@@ -55,7 +52,7 @@ export class VylineStorage<T extends object> {
         this.legacyPath(accountId),
       );
       if (!legacy) {
-        const nezuLegacy = join(DATA_DIR, `nezu-${this.namespace}-${accountId}.json`);
+        const nezuLegacy = join(dataDir(), `nezu-${this.namespace}-${accountId}.json`);
         if (existsSync(nezuLegacy)) {
           try {
             const parsed = JSON.parse(await readFile(nezuLegacy, "utf8")) as T;
@@ -95,11 +92,6 @@ export class VylineStorage<T extends object> {
     this.memory.set(accountId, data);
     this.scheduleSave(accountId);
     return data;
-  }
-
-  async replace(accountId: string, data: T): Promise<void> {
-    this.memory.set(accountId, data);
-    this.scheduleSave(accountId);
   }
 
   private scheduleSave(accountId: string): void {

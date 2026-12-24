@@ -1,30 +1,31 @@
-import { tr as uiText } from "@/i18n";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { accountDraftKey, useStore } from "@/lib/store";
-import { cn } from "@/lib/utils";
 import { api } from "@/api/client";
-import { compressImageFile } from "@/utils/compressImage";
+import { AgentIActionDialog } from "@/components/agent-i-action-dialog";
 import {
-  IconSend,
-  IconSmile,
-  IconPaperclip,
-  IconMic,
-  IconClose,
   IconAtSign,
   IconBellOff,
+  IconChevron,
+  IconClose,
+  IconMic,
+  IconPaperclip,
+  IconSend,
+  IconSmile,
   IconSpark,
 } from "@/components/icons";
-import { AgentIActionDialog } from "@/components/agent-i-action-dialog";
+import { tr as uiText } from "@/i18n";
+import { accountDraftKey, useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { compressImageFile } from "@/utils/compressImage";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 const StickerEmojiPanel = lazy(async () => ({
   default: (await import("@/components/sticker-emoji-panel")).StickerEmojiPanel,
 }));
-import { FloatNotice } from "@/components/float-notice";
-import { segmentTextWithSticon, type SticonResource } from "@/utils/lineSticon";
-import { buildMentionMetadata, recomputeMentionsOnEdit } from "@/utils/mention";
-import { mapMember } from "@/lib/mappers";
-import { PlusMenu } from "@/components/plus-menu";
 import { ActionFeedback } from "@/components/action-feedback";
+import { FloatNotice } from "@/components/float-notice";
+import { PlusMenu } from "@/components/plus-menu";
+import { mapMember } from "@/lib/mappers";
 import type { MessageState } from "@/lib/store-types";
+import { type SticonResource, segmentTextWithSticon } from "@/utils/lineSticon";
+import { buildMentionMetadata, recomputeMentionsOnEdit } from "@/utils/mention";
 
 function replyPreviewText(msg: {
   kind: string;
@@ -78,7 +79,12 @@ function recomputeSticonRanges(text: string, resources: SticonResource[]): Stico
   for (let i = 0; i < text.length; i++) {
     if (text[i] === STICON_PLACEHOLDER && ri < resources.length) {
       const r = resources[ri++]!;
-      out.push({ productId: r.productId, sticonId: r.sticonId, S: i, E: i + 1 });
+      out.push({
+        productId: r.productId,
+        sticonId: r.sticonId,
+        S: i,
+        E: i + 1,
+      });
     }
   }
   return out;
@@ -132,6 +138,19 @@ export function MessageInput({ chatId }: { chatId: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [picker, setPicker] = useState(false);
+  // 狭い画面では入力中にアクセサリボタンを畳んで欄を広げる (LINE 方式)
+  const [taFocused, setTaFocused] = useState(false);
+  const [expandLock, setExpandLock] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const accessoriesCollapsed = isNarrow && taFocused && !expandLock && !picker;
   const [muteNext, setMuteNext] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
@@ -143,7 +162,10 @@ export function MessageInput({ chatId }: { chatId: string }) {
   const setDraftMentions = useStore((s) => s.setDraftMentions);
   const [overlayScrollTop, setOverlayScrollTop] = useState(0);
   // メンション候補ピッカー（"@" トリガー）
-  const [mentionPicker, setMentionPicker] = useState<{ start: number; query: string } | null>(null);
+  const [mentionPicker, setMentionPicker] = useState<{
+    start: number;
+    query: string;
+  } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [pendingMedia, setPendingMedia] = useState<
@@ -212,7 +234,11 @@ export function MessageInput({ chatId }: { chatId: string }) {
       .then(
         (res: {
           ok: boolean;
-          members?: Array<{ mid: string; displayName: string; thumbnailUrl?: string }>;
+          members?: Array<{
+            mid: string;
+            displayName: string;
+            thumbnailUrl?: string;
+          }>;
         }) => {
           if (cancelled || !res.ok || !res.members) return;
           const members = res.members.map(
@@ -265,7 +291,9 @@ export function MessageInput({ chatId }: { chatId: string }) {
 
     void (async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
         if (cancelled) {
           stream.getTracks().forEach((tr) => tr.stop());
           return;
@@ -372,9 +400,15 @@ export function MessageInput({ chatId }: { chatId: string }) {
         pendingMedia.map(async (item) => {
           const prepared =
             item.kind === "video"
-              ? { blob: item.file, mime: item.file.type || "application/octet-stream" }
+              ? {
+                  blob: item.file,
+                  mime: item.file.type || "application/octet-stream",
+                }
               : highQuality
-                ? { blob: item.file, mime: item.file.type || "application/octet-stream" }
+                ? {
+                    blob: item.file,
+                    mime: item.file.type || "application/octet-stream",
+                  }
                 : await compressImageFile(item.file);
           if (prepared.blob.size > 11_000_000) {
             throw new Error(
@@ -562,7 +596,13 @@ export function MessageInput({ chatId }: { chatId: string }) {
     setDraft(chatId, next);
     setDraftMentions(chatId, [
       ...recomputeMentionsOnEdit(text, next, state.draftMentions[key] ?? []),
-      { S: start, E: start + label.length, mid: opt.mid, all: opt.all, name: opt.name },
+      {
+        S: start,
+        E: start + label.length,
+        mid: opt.mid,
+        all: opt.all,
+        name: opt.name,
+      },
     ]);
     setMentionPicker(null);
     setMentionIndex(0);
@@ -581,7 +621,7 @@ export function MessageInput({ chatId }: { chatId: string }) {
 
   return (
     <div
-      className="relative px-3 pb-3 pt-1 md:px-5 md:pb-5"
+      className="relative px-3 pb-4 pt-2 md:px-4"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         // スタンプ画像等のドロップでブラウザがナビゲート/URL挿入するのを防ぐ
@@ -682,7 +722,9 @@ export function MessageInput({ chatId }: { chatId: string }) {
               <span
                 key={i}
                 className="w-1 rounded-full bg-[var(--vy-accent)] opacity-70"
-                style={{ height: 6 + Math.abs(Math.sin(i * 0.9 + recSeconds)) * 18 }}
+                style={{
+                  height: 6 + Math.abs(Math.sin(i * 0.9 + recSeconds)) * 18,
+                }}
               />
             ))}
           </div>
@@ -763,7 +805,7 @@ export function MessageInput({ chatId }: { chatId: string }) {
           )}
           {mentionPicker && mentionOptions.length > 0 && (
             <div className="mb-1.5 max-h-52 overflow-y-auto rounded-xl border border-[var(--vy-border)] bg-[var(--vy-surface)] py-1 shadow-lg">
-              <p className="px-3 py-1.5 text-[0.65rem] font-medium text-[var(--vy-text-dim)]">
+              <p className="px-3 py-1.5 text-[11px] font-medium text-[var(--vy-text-dim)]">
                 {uiText("@でメンション")}{" "}
               </p>
               {mentionOptions.map((o, i) => (
@@ -780,7 +822,7 @@ export function MessageInput({ chatId }: { chatId: string }) {
                   )}
                 >
                   <span
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[0.6rem] font-bold"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
                     style={{
                       background: o.all ? "#f5a623" : "#2aabee",
                       color: "#fff",
@@ -798,39 +840,52 @@ export function MessageInput({ chatId }: { chatId: string }) {
           )}
           {sendingImage && <FloatNotice>{uiText("アップロード中…")}</FloatNotice>}
           <div className="vy-input-row flex items-end gap-1 rounded-2xl border border-[var(--vy-border)] bg-[var(--vy-surface-2)] px-2 py-1">
-            <PlusMenu chatId={chatId} />
-            <IconButton label={uiText("写真を添付")} onClick={() => fileRef.current?.click()}>
-              <IconPaperclip size={20} />
-            </IconButton>
-            <IconButton
-              label={uiText("スタンプ・絵文字")}
-              active={picker}
-              onClick={() => setPicker((p) => !p)}
-            >
-              <IconSmile size={20} />
-            </IconButton>
-            <IconButton
-              label={
-                muteNext
-                  ? uiText("ミュートメッセージ: 有効（通知なしで送信）")
-                  : uiText("ミュートメッセージ: 無効（クリックで有効化）")
-              }
-              active={muteNext}
-              onClick={() => setMuteNext((m) => !m)}
-            >
-              <IconBellOff size={19} />
-            </IconButton>
-            {agentEnabled && draft.trim() && (
-              <IconButton
-                label={uiText("AIで文章を整える")}
-                active={agentOpen}
-                onClick={() => setAgentOpen(true)}
+            {accessoriesCollapsed ? (
+              <button
+                type="button"
+                aria-label={uiText("ボタンを表示")}
+                onClick={() => setExpandLock(true)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--vy-text-dim)] transition-colors hover:bg-[color-mix(in_oklab,var(--vy-text)_10%,transparent)] hover:text-[var(--vy-text)] focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none md:h-11 md:w-11"
               >
-                <IconSpark size={19} />
-              </IconButton>
+                <IconChevron size={22} />
+              </button>
+            ) : (
+              <>
+                <PlusMenu chatId={chatId} />
+                <IconButton label={uiText("写真を添付")} onClick={() => fileRef.current?.click()}>
+                  <IconPaperclip size={20} />
+                </IconButton>
+                <IconButton
+                  label={uiText("スタンプ・絵文字")}
+                  active={picker}
+                  onClick={() => setPicker((p) => !p)}
+                >
+                  <IconSmile size={20} />
+                </IconButton>
+                <IconButton
+                  label={
+                    muteNext
+                      ? uiText("ミュートメッセージ: 有効（通知なしで送信）")
+                      : uiText("ミュートメッセージ: 無効（クリックで有効化）")
+                  }
+                  active={muteNext}
+                  onClick={() => setMuteNext((m) => !m)}
+                >
+                  <IconBellOff size={20} />
+                </IconButton>
+                {agentEnabled && draft.trim() && (
+                  <IconButton
+                    label={uiText("AIで文章を整える")}
+                    active={agentOpen}
+                    onClick={() => setAgentOpen(true)}
+                  >
+                    <IconSpark size={20} />
+                  </IconButton>
+                )}
+              </>
             )}
 
-            <div className="relative flex min-h-9 max-h-40 min-w-0 flex-1 items-center">
+            <div className="relative flex min-h-10 max-h-40 min-w-0 flex-1 items-center md:min-h-11">
               {overlaySegments && (
                 <div
                   aria-hidden
@@ -844,7 +899,10 @@ export function MessageInput({ chatId }: { chatId: string }) {
                         src={seg.url}
                         alt={uiText("")}
                         className="inline-block"
-                        style={{ width: `${sticonEm}em`, height: `${sticonEm}em` }}
+                        style={{
+                          width: `${sticonEm}em`,
+                          height: `${sticonEm}em`,
+                        }}
                         draggable={false}
                       />
                     ) : (
@@ -863,6 +921,11 @@ export function MessageInput({ chatId }: { chatId: string }) {
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}
                 onScroll={(e) => setOverlayScrollTop(e.currentTarget.scrollTop)}
+                onFocus={() => setTaFocused(true)}
+                onBlur={() => {
+                  setTaFocused(false);
+                  setExpandLock(false);
+                }}
                 placeholder={
                   draft
                     ? undefined
@@ -890,17 +953,17 @@ export function MessageInput({ chatId }: { chatId: string }) {
                     ? uiText("ミュートメッセージとして送信（相手に通知されません）")
                     : undefined
                 }
-                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--vy-accent-contrast)] transition-transform hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none"
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--vy-accent-contrast)] transition-transform hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none md:h-11 md:w-11"
                 style={{
                   background: muteNext
                     ? "color-mix(in oklab, var(--vy-accent) 80%, #6366f1)"
                     : "var(--vy-accent)",
                 }}
               >
-                <IconSend size={18} />
+                <IconSend size={20} />
                 {muteNext && (
-                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[9px] text-white shadow">
-                    {uiText("✕")}{" "}
+                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-white shadow">
+                    <IconClose size={10} />
                   </span>
                 )}
               </button>
@@ -921,7 +984,7 @@ export function MessageInput({ chatId }: { chatId: string }) {
           onApply={(text) => setDraft(chatId, text)}
         />
       )}
-      <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[0.65rem] text-[var(--vy-text-dim)]">
+      <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] text-[var(--vy-text-dim)]">
         {muteNext && (
           <span className="flex items-center gap-1 rounded-md bg-[color-mix(in_oklab,var(--vy-accent)_15%,transparent)] px-1.5 py-0.5 font-medium text-[var(--vy-accent)]">
             <IconBellOff size={12} />
@@ -956,7 +1019,7 @@ function IconButton({
       aria-label={label}
       aria-pressed={active}
       className={cn(
-        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none",
+        "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none md:h-11 md:w-11",
         active
           ? "text-[var(--vy-accent)]"
           : "text-[var(--vy-text-dim)] hover:bg-[color-mix(in_oklab,var(--vy-text)_10%,transparent)] hover:text-[var(--vy-text)]",

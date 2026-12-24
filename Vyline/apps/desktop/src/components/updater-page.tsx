@@ -11,11 +11,12 @@ import {
   getUpdateChannel,
   type UpdateInfo,
 } from "@/lib/updater";
-import { IconUpdate, IconCheck } from "@/components/icons";
+import { IconUpdate, IconCheck, IconArrowLeft } from "@/components/icons";
 import { ReleaseNotes } from "@/components/release-notes";
 
 export function UpdaterPage() {
   const updateSettings = useStore((s) => s.settings);
+  const setScreen = useStore((s) => s.setScreen);
   const channel = getUpdateChannel(updateSettings.receiveBetaUpdates ?? false);
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(true);
@@ -105,7 +106,15 @@ export function UpdaterPage() {
   return (
     <section className="vy-scroll h-full flex-1 overflow-y-auto bg-[var(--vy-bg)] px-5 py-8 md:px-10">
       <div className="mx-auto max-w-2xl">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-[var(--vy-accent)]">
+        <button
+          type="button"
+          onClick={() => setScreen("chat")}
+          className="mb-5 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm text-[var(--vy-text-dim)] transition-colors hover:bg-[var(--vy-surface-2)] hover:text-[var(--vy-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)]"
+        >
+          <IconArrowLeft size={16} />
+          {uiText("チャットに戻る")}
+        </button>
+        <p className="text-xs font-medium uppercase tracking-[0.06em] text-[var(--vy-accent)]">
           {uiText("Vyline updater")}{" "}
         </p>
         <h1 className="mt-2 text-2xl font-bold">{uiText("アップデート")}</h1>
@@ -162,7 +171,7 @@ export function UpdaterPage() {
                 </div>
               )}
               {info.downloadDigest && (
-                <p className="mt-4 break-all font-mono text-[0.68rem] text-[var(--vy-text-dim)]">
+                <p className="mt-4 break-all font-mono text-[11px] text-[var(--vy-text-dim)]">
                   {uiText("SHA-256:")} {info.downloadDigest.replace(/^sha256:/, "")}
                 </p>
               )}

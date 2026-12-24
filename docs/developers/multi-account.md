@@ -7,7 +7,7 @@
 Vyline はログインセッションの `accountId` と、設定・引継ぎ・診断 API の LINE MID を用途ごとに使い分けます。設定を扱う API は MID を必須にし、別アカウントの設定を誤って読み書きしないようにしています。
 
 | データ | パス | 分離 |
-|---|---|---|
+| --- | --- | --- |
 | アカウント設定 | `data/accounts/<safe-mid>/settings.json` | ✅ MID ごと。スキーマ version を持ち、原子的に書き込む |
 | Setup 進捗 | `settings.json` 内の `setup` | ✅ MID ごと。途中再開・完了済み判定に使用 |
 | 引継ぎ記録 | `data/accounts/<safe-mid>/handoff.json` | ✅ MID ごと。認証情報は含めない |
@@ -20,7 +20,7 @@ Vyline はログインセッションの `accountId` と、設定・引継ぎ・
 | 保存メディア | `storage/saved-media/{type}/...`（accountId + chatMid + messageId をハッシュ化） | ✅ キー単位 |
 | メッセージ詳細ログ | `data/logs/message-log-{accountId}.jsonl` | ✅ |
 | バックアップ | `data/backups/` (スナップショットに accountId を記録) | ✅ メタで分離 |
-| プラグイン有効状態 | `data/plugin-states.json` (`{ [accountId]: ... }`) | ✅ key 単位 |
+| プラグイン有効状態 | `data/plugins/installs.json`（プラグインごとの `enabled`） | ❌ アカウント単位ではない。プラグイン全体で有効/無効を切り替える |
 
 バックエンドの全ストレージ API は第一引数に `accountId` を受け、
 クライアント管理 (`clientManager`) もアカウントごとに client / ops loop / token watcher を持つ。

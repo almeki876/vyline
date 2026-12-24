@@ -3,8 +3,10 @@ import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from "
 import { useStore } from "@/lib/store";
 import { Sidebar } from "@/components/sidebar";
 import { cn } from "@/lib/utils";
-import { UpdaterPage } from "@/components/updater-page";
 
+const UpdaterPage = lazy(() =>
+  import("@/components/updater-page").then((module) => ({ default: module.UpdaterPage })),
+);
 const ChatArea = lazy(() =>
   import("@/components/chat-area").then((module) => ({ default: module.ChatArea })),
 );
@@ -13,6 +15,19 @@ const SquareChatPane = lazy(() =>
 );
 
 type SquareRoomSelection = { id: string; name?: string; squareName?: string };
+
+/**
+ * モバイル幅（md未満）でチャットペイン側を表示するか。
+ * 更新画面（updater）もペイン側にあるため、ここに含めないと
+ * サイドバーの更新ボタンを押しても何も起きないように見える。
+ */
+export function isChatPaneVisibleOnMobile(
+  screen: string,
+  activeChatId: string | null,
+  hasSquareRoom: boolean,
+): boolean {
+  return Boolean(activeChatId) || hasSquareRoom || screen === "updater";
+}
 
 function ChatShellBase() {
   const screen = useStore((s) => s.screen);
@@ -89,7 +104,7 @@ function ChatShellBase() {
           "vy-chat-sidebar-pane h-full shrink-0 md:w-[var(--sb-w)]",
           collapsed
             ? "hidden"
-            : activeChatId || squareRoom
+            : isChatPaneVisibleOnMobile(screen, activeChatId, Boolean(squareRoom))
               ? "hidden w-full md:block"
               : "block w-full",
         )}
@@ -118,11 +133,15 @@ function ChatShellBase() {
       <div
         className={cn(
           "vy-chat-pane relative h-full min-w-0 flex-1",
-          activeChatId || squareRoom ? "flex" : "hidden md:flex",
+          isChatPaneVisibleOnMobile(screen, activeChatId, Boolean(squareRoom))
+            ? "flex"
+            : "hidden md:flex",
         )}
       >
         {screen === "updater" ? (
-          <UpdaterPage />
+          <Suspense fallback={null}>
+            <UpdaterPage />
+          </Suspense>
         ) : squareRoom ? (
           <Suspense fallback={null}>
             <SquareChatPane
@@ -148,7 +167,7 @@ function ChatShellBase() {
                 <p className="text-sm font-medium text-[var(--vy-text-dim)]">
                   {uiText("チャットを選択してください")}{" "}
                 </p>
-                <p className="mt-1 text-xs text-[var(--vy-text-dim)] opacity-60">
+                <p className="mt-1 text-xs text-[var(--vy-text-dim)]">
                   {uiText("左のリストからトークを開くか、新しい会話を始めましょう")}{" "}
                 </p>
               </div>

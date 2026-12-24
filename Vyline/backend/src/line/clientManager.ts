@@ -38,7 +38,6 @@ import { closeSquareStore } from "../storage/squareStore.js";
 import { loadAccountSettings } from "../service/accountSettingsService.js";
 import { appendDiagnostic } from "../service/diagnosticsService.js";
 import { resetAgentISession } from "../service/agentIService.js";
-import { deactivatePluginsForAccount } from "./pluginManager.js";
 import { endManagedCallsForAccount } from "../call/callManager.js";
 import { resetIncomingCalls } from "../call/incomingCallRegistry.js";
 
@@ -273,11 +272,6 @@ export function enqueueTalkRpcBackground<T>(accountId: string, work: () => Promi
   });
 }
 
-/** @deprecated 送信などユーザー操作には使わない */
-export function enqueueTalkRpc<T>(accountId: string, work: () => Promise<T>): Promise<T> {
-  return enqueueTalkRpcBackground(accountId, work);
-}
-
 /** 送信など — Desktop 同様 Push を維持したまま即実行 */
 export function runTalkRpcImmediate<T>(accountId: string, work: () => Promise<T>): Promise<T> {
   void accountId;
@@ -287,28 +281,14 @@ export function runTalkRpcImmediate<T>(accountId: string, work: () => Promise<T>
 /**
  * 送信の直列化。連続送信で共有 H2 セッション上に同時リクエストが乗り
  * 1 通目が ECONNRESET で落ちる問題を防ぐ（Desktop も送信は直列化する）。
- * 固まった送信が「送信中…」のまま残らないよう 15s で打ち切る。
+ * 固まった送信が「送信中…」のまま残らないよう打ち切る。打ち切りは応答を
+ * 504 (deliveryStatus: unknown) に変えるだけで、実 RPC は protocol 側の
+ * AbortSignal (30s) まで継続する。回線混雑時は RPC が 15s を超えて完了
+ * することも実測されたため、応答の打ち切りは 25s に広げて「結果不明」の
+ * 誤判定を減らす。
  */
 const sendQueue = new Map<string, Promise<unknown>>();
-const SEND_TIMEOUT_MS = 15_000;
-
-function withSendTimeout<T>(p: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeoutId = setTimeout(() => {
-      reject(new Error(`send timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-    p.then(
-      (value) => {
-        clearTimeout(timeoutId);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timeoutId);
-        reject(error);
-      },
-    );
-  });
-}
+const SEND_TIMEOUT_MS = Number(process.env.VYLINE_SEND_TIMEOUT_MS ?? 25_000);
 
 export function runSendRpc<T>(
   accountId: string,
@@ -322,10 +302,32 @@ export function runSendRpc<T>(
   // 次の送信が並行すると ECONNRESET 等で連続失敗するのを防ぐ。
   const started = prev.catch(() => undefined).then(() => work());
   sendQueue.set(accountId, started);
+  let responseTimedOut = false;
+  // race に負けた後も work は継続する。その最終結果（遅れて届いた/失敗した）
+  // を必ずログに残す。以前はここが無音で、504 の後に実際に届いたかどうかを
+  // サーバー側から追跡できなかった。
+  started.then(
+    () => {
+      if (responseTimedOut) {
+        log.info({ accountId }, "send rpc settled after response timeout (delivered)");
+      }
+    },
+    (err) => {
+      if (responseTimedOut) {
+        log.warn(
+          { accountId, err: err instanceof Error ? err.message : String(err) },
+          "send rpc failed after response timeout (not delivered)",
+        );
+      }
+    },
+  );
   const raced = Promise.race([
     started,
     new Promise<T>((_, reject) => {
-      setTimeout(() => reject(new Error(`send timed out after ${timeoutMs}ms`)), timeoutMs);
+      setTimeout(() => {
+        responseTimedOut = true;
+        reject(new Error(`send timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
     }),
   ]);
   return raced.finally(() => {
@@ -357,19 +359,6 @@ export function runTalkFetchUrgent<T>(accountId: string, work: () => Promise<T>)
   return next;
 }
 
-/** @deprecated 送信には runTalkRpcImmediate、取得には runTalkFetchUrgent */
-export function runTalkRpcUrgent<T>(accountId: string, work: () => Promise<T>): Promise<T> {
-  return runTalkFetchUrgent(accountId, work);
-}
-
-/** @deprecated */
-export async function withTalkChannelIdle<T>(
-  accountId: string,
-  work: () => Promise<T>,
-): Promise<T> {
-  return enqueueTalkRpcBackground(accountId, work);
-}
-
 function loginInit(accountId: string) {
   const deviceMode = process.env.VYLINE_DEVICE;
   return {
@@ -381,11 +370,14 @@ function loginInit(accountId: string) {
 }
 
 function startTalkListeners(client: VylineClient, accountId: string): void {
-  if (process.env.VYLINE_TALK_LISTEN === "0") {
-    log.info({ accountId }, "ops loop disabled (VYLINE_TALK_LISTEN=0)");
+  const opsListen = process.env.VYLINE_OPS_LISTEN ?? process.env.VYLINE_TALK_LISTEN;
+  if (opsListen === "0") {
+    log.info({ accountId }, "ops loop disabled (VYLINE_OPS_LISTEN=0)");
     return;
   }
-  const delayMs = Number(process.env.VYLINE_TALK_LISTEN_DELAY_MS ?? 5_000);
+  const delayMs = Number(
+    process.env.VYLINE_OPS_LISTEN_DELAY_MS ?? process.env.VYLINE_TALK_LISTEN_DELAY_MS ?? 5_000,
+  );
   const previous = opsListenerStartTimers.get(accountId);
   if (previous) clearTimeout(previous);
   const timer = setTimeout(() => {
@@ -1098,9 +1090,6 @@ export async function removeClient(accountId: string): Promise<void> {
   resetAgentISession(accountId);
   await sessionHooks?.clearRuntimeCaches(accountId).catch((err) => {
     log.warn({ accountId, err }, "account runtime caches could not be released");
-  });
-  await deactivatePluginsForAccount(accountId).catch((err) => {
-    log.warn({ accountId, err }, "account plugins could not be deactivated");
   });
   await releaseAccountChatCache(accountId).catch((err) => {
     log.warn({ accountId, err }, "chat cache release failed after client removal");

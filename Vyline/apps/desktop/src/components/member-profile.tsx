@@ -242,7 +242,7 @@ export function MemberProfilePopover({ chat }: { chat: Chat }) {
                   <TinyInfo label={uiText("ステメ")} value={rich.statusMessage} />
                 )}
                 {isOfficial && (
-                  <span className="inline-flex rounded-full bg-[var(--vy-surface-2)] px-2.5 py-1 text-[0.65rem] font-medium text-[var(--vy-text)]">
+                  <span className="inline-flex rounded-full bg-[var(--vy-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--vy-text)]">
                     {uiText("公式アカウント")}{" "}
                   </span>
                 )}
@@ -313,7 +313,7 @@ export function MemberProfilePopover({ chat }: { chat: Chat }) {
                 <IconUsers size={14} />
                 {uiText("共通のグループ")}{" "}
                 {commonGroups.length > 0 && (
-                  <span className="rounded-full bg-[var(--vy-surface-2)] px-2 py-0.5 text-[0.65rem]">
+                  <span className="rounded-full bg-[var(--vy-surface-2)] px-2 py-0.5 text-[11px]">
                     {commonGroups.length}
                   </span>
                 )}
@@ -414,7 +414,7 @@ function MiniAction({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex flex-col items-center gap-1.5 rounded-xl bg-[var(--vy-surface-2)] py-2.5 text-xs font-medium transition-colors hover:bg-[color-mix(in_oklab,var(--vy-accent)_16%,var(--vy-surface-2))] focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+      className="flex flex-col items-center gap-1.5 rounded-xl bg-[var(--vy-surface-2)] py-3 text-xs font-medium transition-colors hover:bg-[color-mix(in_oklab,var(--vy-accent)_16%,var(--vy-surface-2))] focus-visible:ring-2 focus-visible:ring-[var(--vy-accent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
     >
       <span style={{ color: "var(--vy-accent)" }}>{icon}</span>
       {label}

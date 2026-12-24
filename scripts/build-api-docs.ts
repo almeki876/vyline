@@ -3,7 +3,7 @@
  *
  * 出力先: <outdir>/
  *   index.html     Swagger UI（2 spec 切替）
- *   openapi.json   BFF (/line) spec — openapi.line.ts から生成
+ *   openapi.json   BFF (/api/line) spec — openapi.line.ts から生成
  *   openapi.yaml   公開 REST API (/v1) spec — リポジトリルートからコピー
  */
 
@@ -12,7 +12,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lineOpenApiSpec } from "../Vyline/backend/src/api/openapi.line.js";
 
-const outDir = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), "..", "dist-api-docs");
+const outDir =
+  process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), "..", "dist-api-docs");
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 await mkdir(outDir, { recursive: true });

@@ -69,6 +69,32 @@
 | 依存パッケージのセキュリティ更新（ws / minimatch） | ルート `package.json` の overrides で ws を `^8.23.0`、minimatch を `^11.0.8` へ引き上げ（解決結果: ws 8.23.1 / minimatch 11.0.10）、`Vyline/cloudflare/package.json` の overrides に ws `^8.23.0` を追加し、両ロックファイルを更新 | Security Scan（OSV）が ws の GHSA-37g9-w4hg-h9qr と minimatch の GHSA-cf2h-pxjq-68xw 他2件（計5件）を検出したため。いずれも修正済みバージョンへの引き上げで解消 |
 | リリースノート表示のオンオフ切替 | 設定に `showWhatsNewOnUpdate`（既定 ON）を追加。OFF のときはアップデート後の What's New 自動表示を行わず、設定「情報」内の What's New への導線も出さない。トグルは設定「更新」に配置し、新規 UI 文字列2件を source-strings.json と全11ロケールへ追加 | 更新のたびにリリースノートが自動表示されるのを止めたいという要望に応えるため。サーバー側の変更は無し |
 
+## 上流 v1.2.4 取り込み（2026-12-24）
+
+nezumi v1.2.4（830e3930、PR #415〜#532）を基本全部マージした。
+競合53件は領域別に解消し、以下を保全した。
+
+- tqmane由来の着信応答経路・着信UI（incomingCall + 90秒stale掃除は
+  上流の store スライス分割後の `lib/store/polling.ts` 等へ再適用）、
+  サブデバイス通話ワンタイムチケット、location.host 基準の通話WS、
+  グループ/ビデオ/録画、通話記録セクション。
+- フォーク独自: LANログイン分離、healthz の lanAccess/localRequest、
+  CDN cookie認証、What's New表示切替、作者表示 almeki876、
+  README末尾Thanks。
+- プロトコルは almeki876/vyline-api へ上流 fa073a7 をマージ
+  （競合なし。tqmane由来5コミットは全て保持され、上流に吸収されて
+  いなかった）。
+- 旧プラグイン（create-plugin）は上流方針どおり削除し、新プラグイン
+  基盤（plugin-sdk）を採用した。Tailscale sidecar は v1.2.4 時点の
+  上流実装をそのまま取り込んだ（上流mainでは後に削除されているため、
+  次回追従時に再判定する）。
+- MCP HTTP認証は上流方式（Bearerトークン＋readスコープ＋アカウント
+  allowlist）へ寄せた。自フォーク旧方式（CF Access JWTのみ・loopback
+  無トークン・VYLINE_MCP_* 環境変数）は廃止。
+- あわせて、モバイル幅で更新画面が表示されなかった不具合と、
+  チャットボタンで一覧へ戻らなかった不具合を修正した
+  （chat-shell のペイン表示条件に updater を追加、回帰テスト付き）。
+
 ## 上流追従の手順
 
 1. nezumi0627/vyline の main を取り込む（通常のマージ）。

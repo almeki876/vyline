@@ -1,4 +1,4 @@
-import { createHash, createDecipheriv, pbkdf2Sync } from "node:crypto";
+import { createDecipheriv, pbkdf2Sync } from "node:crypto";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -31,8 +31,6 @@ export interface BackupManifest {
   udid: string;
 }
 
-const APPLE_2001_EPOCH = 978307200;
-
 function isOlderThanIOS10_2(version: string): boolean {
   const parts = version.split(".").map(Number);
   const major = parts[0] ?? 0;
@@ -40,10 +38,6 @@ function isOlderThanIOS10_2(version: string): boolean {
   if (major > 10) return false;
   if (parts.length < 2) return true;
   return (parts[1] ?? 0) < 2;
-}
-
-function convertTimeSince2001(timestamp: number): Date {
-  return new Date((timestamp + APPLE_2001_EPOCH) * 1000);
 }
 
 function deriveKeyFromPassword(
@@ -123,7 +117,7 @@ export async function openBackup(
 
   unlockClassKeys(keybag.classKeys, decryptionKey);
 
-  const manifestDbPath = await decryptManifestDb(backupRoot, udid, manifest, keybag, decryptionKey);
+  const manifestDbPath = await decryptManifestDb(backupRoot, udid, manifest, keybag);
 
   return {
     manifest,
@@ -140,7 +134,6 @@ async function decryptManifestDb(
   udid: string,
   manifest: ManifestPlist,
   keybag: ParsedKeybag,
-  decryptionKey: Uint8Array,
 ): Promise<string> {
   const manifestDbPath = join(backupRoot, udid, "Manifest.db");
   const encryptedDb = readFileSync(manifestDbPath);

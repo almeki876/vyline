@@ -21,13 +21,13 @@
 | QR Login | partial | QR を表示してログインする | `/login/qr`, `/content/qr` → `loginWithQRCode` → protocol login | route + manager + protocol chain reviewed | live QR scan/login E2E 未実証 |
 | Token | partial | 保存 token からログイン/復元する | `/login/token` → `loginWithToken`/`loginWithAuthToken` → token store | token isolation/migration、credential handoff、Windows DPAPI tests PASS | token の live server acceptance 未実証 |
 | Session | partial | セッションを復元・切替する | `/restore`, `/switch/:id`, `/sessions` → client manager/session storage | token/session-related tests PASS | live reconnect/expiry handling E2E 未実証 |
-| Chat List | partial | トーク一覧を見る | frontend store/sync → `GET /line/:accountId/getMessageBoxes` → `fetchChats` → Talk `getChats` | BFF/service/RPC evidence reviewed | live account の一覧取得未実証 |
+| Chat List | partial | トーク一覧を見る | frontend store/sync → `GET /api/line/:accountId/getMessageBoxes` → `fetchChats` → Talk `getChats` | BFF/service/RPC evidence reviewed | live account の一覧取得未実証 |
 | Sync | partial | 新着・差分を同期する | `useVylineSync.ts` / store polling → BFF/service sync paths → protocol | frontend account-switch/read-state tests PASS | live long-running polling/delta E2E 未実証 |
-| Read | partial | 既読を送る/既読状態を保持する | frontend store → `POST /line/:accountId/sendChatChecked` → service → Talk `sendChatChecked` | local read-state merge/watermark tests PASS | `lineService.readReceipts` 系は deleted stack import で実行 blocked |
+| Read | partial | 既読を送る/既読状態を保持する | frontend store → `POST /api/line/:accountId/sendChatChecked` → service → Talk `sendChatChecked` | local read-state merge/watermark tests PASS | `lineService.readReceipts` 系の実行テストは今回未実施 |
 | Unread | partial | 未読数・未読位置を表示する | store/read state → chat/message mapping → sync | store persistence/read-state tests PASS | live server read/unread convergence 未実証 |
-| Text | partial | テキストを送受信する | composer/store → `POST /line/:accountId/sendMessage` → service → Talk `sendMessage` | route/RPC/type evidence reviewed | live send/receive E2E 未実証 |
+| Text | partial | テキストを送受信する | composer/store → `POST /api/line/:accountId/sendMessage` → service → Talk `sendMessage` | route/RPC/type evidence reviewed | live send/receive E2E 未実証 |
 | Reply | partial | メッセージへ返信する | send options/metadata → `sendMessage` service → Talk message payload | implementation reviewed | live reply metadata roundtrip 未実証 |
-| Unsend | partial | 送信取消する | UI/API → `POST /line/:accountId/unsendMessage` → service → Talk `unsendMessage` | unsend policy standard/premium tests PASS | live unsend server E2E 未実証 |
+| Unsend | partial | 送信取消する | UI/API → `POST /api/line/:accountId/unsendMessage` → service → Talk `unsendMessage` | unsend policy standard/premium tests PASS | live unsend server E2E 未実証 |
 | Edit | partial | メッセージを編集する | UI/API → edit route/service → Talk `editMessage` | Desktop/Talk RPC evidence added to dictionary | live edit E2E 未実証 |
 | Image | partial | 画像を送受信・表示する | frontend media → BFF/service media path → E2EE/OBS | implementation/evidence reviewed | live upload/download + E2EE roundtrip 未実証 |
 | Video | partial | 動画を送受信・再生する | frontend media → BFF/service → OBS/media flow | implementation reviewed | live upload/download E2E 未実証 |
@@ -42,12 +42,12 @@
 | Contacts | partial | 連絡先を取得・設定変更する | `GET /getContact/:targetMid` → Relation `getContactsV3`/`getTargetProfiles`; rename/settings → Talk `updateContactSetting` | `/RE4` Relation evidence corrected and documented | live contact fetch/update E2E 未実証 |
 | Groups | partial | グループ作成・招待などを行う | BFF `createChat`, `inviteIntoChat` → service → Talk `/S4` | Desktop/Talk RPC evidence reviewed | live group mutation E2E 未実証 |
 | Group Members | partial | メンバー一覧・プロフィールを見る | BFF member routes → contact/profile resolution/cache → protocol | implementation reviewed | live large-group resolution/cache convergence 未実証 |
-| OpenChat / Square | partial | Beta opt-in 後のルーム履歴・テキスト/スタンプ送信・手動既読/標準リアクション、スレッド閲覧/返信、メンバー役職表示、メディア遅延プレビュー、HAR確認済みの非公開OpenChat作成を提供。参加中一覧と検索は実装にあるが対象HARではRPC未観測 | `BetaSection` → `/line/:accountId/square/*` → `squareService.ts` → SquareService `/SQ1` → account-scoped `square.sqlite` | opt-in gate / isolated cache / cursor handling / send limiter / sticker payload / read/reaction request builder / private create request tests; live LINE E2E not run | `getJoinedSquares` / `getJoinedSquareChats` / `searchSquares` はHAR未記録。サブトークルーム、既読/リアクション状態統合、ノート本文、メディア送信、管理操作、参加/退出、ライブトーク、LIFF、E2EE、台湾/タイ（対象外）、バックアップ復元は未対応または未検証。LINE公式アプリの端末別案内とVyline RPCの互換性は別途評価。See [OpenChat / Square Beta](./openchat-square.md) |
+| OpenChat / Square | partial | Beta opt-in 後のルーム履歴・テキスト/スタンプ送信・手動既読/標準リアクション、スレッド閲覧/返信、メンバー役職表示、メディア遅延プレビュー、HAR確認済みの非公開OpenChat作成を提供。参加中一覧と検索は実装にあるが対象HARではRPC未観測 | `BetaSection` → `/api/line/:accountId/square/*` → `squareService.ts` → SquareService `/SQ1` → account-scoped `square.sqlite` | opt-in gate / isolated cache / cursor handling / send limiter / sticker payload / read/reaction request builder / private create request tests; live LINE E2E not run | `getJoinedSquares` / `getJoinedSquareChats` / `searchSquares` はHAR未記録。サブトークルーム、既読/リアクション状態統合、ノート本文、メディア送信、管理操作、参加/退出、ライブトーク、LIFF、E2EE、台湾/タイ（対象外）、バックアップ復元は未対応または未検証。LINE公式アプリの端末別案内とVyline RPCの互換性は別途評価。See [OpenChat / Square Beta](./openchat-square.md) |
 | Album | partial | アルバム一覧/作成/編集/写真操作を行う | frontend → BFF/backend → Album REST (`legy-jp.line-apps.com`, `obs-jp.line-apps.com`) | consumer/BFF/backend chain reviewed | live external Album API 成功未実証 |
 | Note | partial | ノート作成/編集/削除/閲覧する | frontend → BFF/backend → Timeline/Note REST `/ext/note/nt/api/v57/...` | consumer/BFF/backend chain reviewed | live external Note API 成功未実証 |
 | Calls | partial | 通話開始/終了、音声送受信を行う | `useCall.ts` → `/call/start` → call manager → `/call/ws` → binary PCM → `/call/end` | frontend/BFF/session/WebSocket PCM chain reviewed | 実 LINE call E2E 成功未実証 |
 | Backup | partial | VylineBackup を作成/復元/削除する | settings/backend → `backupService.ts` → `data/backups/` | path sanitization/security test PASS | create → restore の完全 roundtrip executable test 未確認 |
-| Restore | partial | バックアップ/履歴を復元する | restore services → storage/chat mapping | iOS history → chatdb mapping PASS | Android restore test は deleted protocol stack import で blocked |
+| Restore | partial | バックアップ/履歴を復元する | restore services → storage/chat mapping | iOS history → chatdb mapping PASS | Android restore の実行テストは今回未実施 |
 | Import | partial | iOS backup 等からデータを取り込む | `packages/ios-backup` → parser/keybag/extract → backend importer | parser/keybag/extract safety tests PASS | 実端末バックアップ全体の E2E import 未実証 |
 | Multi Account | partial | 複数アカウントを切替・分離する | auth account routes → client manager/token store → frontend account store | token account isolation + frontend account switching tests PASS | 複数 live LINE session の同時/長時間 E2E 未実証 |
 | Subdevice | partial | サブデバイスをペアリングして利用する | subdevice API/store → installation ID/session binding | pairing/session blocking、device binding、LAN URL policy tests PASS | 実別端末との E2E pairing 未実証 |
@@ -59,5 +59,3 @@
 ## Notes
 
 今回の監査では実グループ・実友だちへの送信テストを行っていない。送信系を live 検証する場合は `AGENTS.md` で許可された「うがうがうー」または「ねずBOT」のみを使う。
-
-また、現在の worktree では `Vyline/packages/protocol/stack/**` にユーザー既存の大量削除がある。これを復元せず監査したため、stack import を必要とする一部 test/typecheck は worktree 制約として未実行/blocked 扱いにしている。

@@ -31,7 +31,7 @@ docker compose up -d
 ## 環境変数
 
 | 変数 | 既定 | 説明 |
-|---|---|---|
+| --- | --- | --- |
 | `PORT` | `3000` | リッスンポート |
 | `VYLINE_HOST` | `0.0.0.0` | バインドアドレス |
 | `VYLINE_BIND_ADDRESS` | `127.0.0.1` | Compose がホスト側で公開するアドレス |
@@ -44,7 +44,7 @@ docker compose up -d
 ## 注意
 
 - 初回ログイン（QR / メール）はブラウザから行う。
-  セッションは `data/tokens.json` に保存されるため、ボリュームの永続化が必須。
+  セッションは `data/accounts/<accountId>/credentials.json` に保存されるため、ボリュームの永続化が必須。（旧 `data/tokens.json` は読み込み・移行互換のみ）
 - E2EE 鍵など機密データを含むため `data/` を公開リポジトリやイメージに含めないこと。
 - LAN / Tailscale から使う場合は `VYLINE_BIND_ADDRESS=0.0.0.0` と `VYLINE_LAN_ACCESS=true` を併用し、ファイアウォールで接続元を制限します。初回接続端末はPC側からQRペアリングしてください。
 

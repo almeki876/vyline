@@ -1,4 +1,4 @@
-export const version = "1.2.3";
+export const version = "1.2.4";
 export const repository = "https://github.com/nezumi0627/vyline";
 export const release = `${repository}/releases/tag/v${version}`;
 export const download = (name) => `${repository}/releases/download/v${version}/${name}`;
@@ -45,12 +45,6 @@ export const documents = [
   ["docs/architecture.md", "開発", "アーキテクチャ", "フロントエンドからプロトコルまで"],
   ["docs/api/openapi.md", "開発", "公開API", "HTTP APIとOpenAPIの参照"],
   ["docs/CONTRIBUTING.md", "開発", "コントリビューション", "実装、調査、レビューの進め方"],
-  [
-    "docs/developers/plugin-system.md",
-    "開発",
-    "プラグイン開発資料",
-    "旧実装の設計資料。現行配布版では無効",
-  ],
   [
     "docs/protocol/dictionary.md",
     "開発",
