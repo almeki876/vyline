@@ -441,8 +441,19 @@ if (existsSync(STATIC_DIR)) {
     const path = c.req.path || "/";
     const res = await serveStaticFile(path);
     if (res) return res;
+    // API 経路の未知パス（末尾スラッシュ違い等）を SPA の HTML 200 で
+    // 隠さない。JSON を期待する呼び出し側が原因不明の失敗になるため、
+    // ここでは 404 JSON を返す。
+    const isApiPath =
+      path === "/api" ||
+      path.startsWith("/api/") ||
+      path === "/v1" ||
+      path.startsWith("/v1/") ||
+      path === "/mcp" ||
+      path.startsWith("/mcp/") ||
+      path.startsWith("/line/");
     // SPA フォールバック（拡張子なし・既知ルートは index.html）
-    if (!/\.[a-z0-9]+$/i.test(path) || SPA_PATHS.has(path)) {
+    if (!isApiPath && (!/\.[a-z0-9]+$/i.test(path) || SPA_PATHS.has(path))) {
       const idx = await serveStaticFile("/index.html");
       if (idx) return idx;
     }
@@ -603,7 +614,10 @@ export default {
         return new Response("invalid call media", { status: 400 });
       }
       const media = mediaParam === "video" ? "video" : "audio";
-      const ok = server.upgrade(request, { data: { accountId, sessionId, media } });
+      // Bun の server.upgrade は元の Request でしか成功しない。
+      // ヘッダー差し替え用に複製した request を渡すと常に false になり、
+      // 通話 WebSocket（音声・映像とも）が 500 で接続できない。
+      const ok = server.upgrade(req, { data: { accountId, sessionId, media } });
       if (ok) return undefined as unknown as Response;
       return new Response("WebSocket upgrade failed", { status: 500 });
     }

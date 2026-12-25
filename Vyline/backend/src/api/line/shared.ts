@@ -6,6 +6,7 @@ import {
 } from "../../service/squareFeatureGate.js";
 import {
   CallNotAllowedError,
+  IncomingCallUnavailableError,
   NotLoggedInError,
   ChatLockedError,
 } from "../../service/lineService.js";
@@ -48,6 +49,9 @@ export function handleError(err: unknown, c: Context<any, any, any>) {
   }
   if (err instanceof CallNotAllowedError) {
     return c.json({ ok: false, error: err.message }, 403);
+  }
+  if (err instanceof IncomingCallUnavailableError) {
+    return c.json({ ok: false, error: err.message, code: err.code }, 409);
   }
   if (err instanceof ChatLockedError) {
     return c.json({ ok: false, error: err.message, code: err.code }, 423);
