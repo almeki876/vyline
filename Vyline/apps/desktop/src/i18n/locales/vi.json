@@ -1005,6 +1005,7 @@
   "更新失敗": "Cập nhật không thành công",
   "有効化しました（ただし Settings の通知マスターが無効のため端末には届きません）": "Đã bật (Tuy nhiên, thông báo chính trong Cài đặt đã bị tắt nên không đến được thiết bị)",
   "画像を高画質で送る": "Gửi hình ảnh chất lượng cao",
+  "高画質で送信": "Gửi với chất lượng cao",
   "背景画像をアップロードしました": "Tôi đã tải lên hình nền",
   "表示したメディアを端末のキャッシュへ保存します": "Lưu phương tiện được hiển thị vào bộ đệm của thiết bị",
   "通知にメッセージ本文を表示しません": "Không hiển thị nội dung tin nhắn trong thông báo",

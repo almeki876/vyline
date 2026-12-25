@@ -117,3 +117,35 @@ nezumi v1.2.4（830e3930、PR #415〜#532）を基本全部マージした。
   ツール定義が二重化している。将来どちらかに寄せて一本化する。~~
   → 対応済み: tools.ts の `VYLINE_TOOL_DEFINITIONS`（zod スキーマ付き）を正本とし、
   stdio は登録のみ、HTTP は JSON スキーマを導出して共用する形に一本化した。
+
+## tqmane PR #96 取り込み（2026-12-25）
+
+tqmane/vyline PR #96（大容量・高画質・長尺動画のメディア送信）を、分割後の
+現行構造（`lib/store/send.ts`、`service/lineService/send.ts` 等）に合わせて
+移植した。以前「移植しなかったもの」に挙げた mediaSendStaging は、今回
+base64 一括送信そのものを置き換える形で取り込んだ。
+
+- **11MB 上限撤廃**: フロントの 11MB チェック（store / message-input）を除去。
+  バックエンドは `service/mediaSendStaging.ts` を新設し、リクエストボディを
+  一時ファイルへストリーミングする（start → item PUT → preview PUT →
+  complete）。人工的な上限は無く、実効上限はディスク空き容量
+  （下限 512MiB を残す、`VYLINE_MEDIA_SEND_FREE_SPACE_FLOOR_BYTES` で変更可）と
+  任意上限 `VYLINE_MEDIA_SEND_MAX_BYTES`（未設定 = 無制限）。プレビュー上限
+  4MiB、バッチ最大64件。旧 base64 JSON 経路（send-media / send-media-batch）は
+  互換用に残し、上限は任意設定のみ、デコード後はステージングファイル経由で送る。
+- **タイムアウト緩和**: 既定10分（`VYLINE_MEDIA_SEND_TIMEOUT_MS`）、
+  アイテム数・総バイト数（256KiB/s 想定）に連動して最大2時間。
+  complete は NDJSON heartbeat で返し、Bun idleTimeout で待ちが切れない。
+  タイムアウト時は AbortSignal で実送信も止め、ステージングファイルは
+  送信 settle 後に削除する。
+- **高画質送信既定ON**: `highQualityImages` 既定 true（初期設定・デモ）。
+  送信パネルに「高画質で送信」チェックを追加（初期値は設定に従う）。
+  圧縮時の品質も長辺4096px・JPEG 0.92 へ引き上げ。
+- **5分超動画**: `utils/videoMetadata.ts` を新設し、尺（durationMs）と
+  プレビュー画像を取得して送る（高画質時はプレビュー長辺1280px・0.92）。
+  E2EE は `uploadMediaByE2EEFromFile`（durationMs / previewPath 対応）を使用。
+- **平文フォールバックのゲート維持**: 暗号化失敗時の平文送信は
+  `canRetryPlainSend` を通る場合のみ（無条件平文送信はしない）。
+  通話まわり（着信応答・サブデバイス通話チケット）は変更していない。
+- プロトコル側（duration クランプ 299,999ms・E2EE 上限撤廃）と submodule
+  更新は almeki876/vyline-api 側で別途行う。

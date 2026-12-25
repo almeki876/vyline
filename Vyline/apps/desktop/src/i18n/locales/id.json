@@ -1005,6 +1005,7 @@
   "更新失敗": "Pembaruan gagal",
   "有効化しました（ただし Settings の通知マスターが無効のため端末には届きません）": "Diaktifkan (Namun, master notifikasi di Pengaturan dinonaktifkan sehingga tidak menjangkau perangkat)",
   "画像を高画質で送る": "Kirim gambar dalam kualitas tinggi",
+  "高画質で送信": "Kirim dalam kualitas tinggi",
   "背景画像をアップロードしました": "Saya mengunggah gambar latar belakang",
   "表示したメディアを端末のキャッシュへ保存します": "Simpan media yang ditampilkan ke cache perangkat",
   "通知にメッセージ本文を表示しません": "Jangan tampilkan isi pesan di notifikasi",

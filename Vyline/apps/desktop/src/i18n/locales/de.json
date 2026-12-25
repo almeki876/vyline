@@ -1005,6 +1005,7 @@
   "更新失敗": "Update fehlgeschlagen",
   "有効化しました（ただし Settings の通知マスターが無効のため端末には届きません）": "Aktiviert (Der Benachrichtigungsmaster in den Einstellungen ist jedoch deaktiviert, sodass er das Gerät nicht erreicht.)",
   "画像を高画質で送る": "Senden Sie Bilder in hoher Qualität",
+  "高画質で送信": "In hoher Qualität senden",
   "背景画像をアップロードしました": "Ich habe das Hintergrundbild hochgeladen",
   "表示したメディアを端末のキャッシュへ保存します": "Speichern Sie die angezeigten Medien im Cache des Geräts",
   "通知にメッセージ本文を表示しません": "Nachrichtentext nicht in Benachrichtigungen anzeigen",

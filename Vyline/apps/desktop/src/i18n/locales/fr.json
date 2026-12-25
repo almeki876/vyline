@@ -1005,6 +1005,7 @@
   "更新失敗": "La mise à jour a échoué",
   "有効化しました（ただし Settings の通知マスターが無効のため端末には届きません）": "Activé (Cependant, le maître de notification dans Paramètres est désactivé afin qu'il n'atteigne pas l'appareil)",
   "画像を高画質で送る": "Envoyez des images en haute qualité",
+  "高画質で送信": "Envoyer en haute qualité",
   "背景画像をアップロードしました": "J'ai téléchargé l'image d'arrière-plan",
   "表示したメディアを端末のキャッシュへ保存します": "Enregistrez le média affiché dans le cache de l'appareil",
   "通知にメッセージ本文を表示しません": "Ne pas afficher le corps du message dans les notifications",

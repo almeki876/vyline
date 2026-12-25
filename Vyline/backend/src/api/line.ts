@@ -29,13 +29,20 @@ import {
   subdeviceInstallationId,
 } from "./lanSubdeviceAuth.js";
 import { recordingRouter } from "./recordings.js";
+import { MAX_RAW_MEDIA_BYTES, readLimitedBytes } from "./requestLimits.js";
 import {
-  MAX_MEDIA_BASE64_CHARS,
-  MAX_MEDIA_BATCH_BASE64_CHARS,
-  MAX_MEDIA_BATCH_ITEMS,
-  MAX_RAW_MEDIA_BYTES,
-  readLimitedBytes,
-} from "./requestLimits.js";
+  createMediaBatchUpload,
+  MEDIA_SEND_MAX_BATCH_ITEMS,
+  MediaSendUploadError,
+  removeMediaBatchUpload,
+  removeStandaloneMediaUpload,
+  stageMediaBatchItem,
+  stageMediaBatchItemPreview,
+  stageMediaBytes,
+  stageStandaloneMediaUpload,
+  takeMediaBatchUpload,
+  type MediaUploadMetadata,
+} from "../service/mediaSendStaging.js";
 import {
   readMediaStorage,
   removeMediaStorageEntry,
@@ -67,8 +74,8 @@ import {
   talkEventBufferSeq,
   fetchMessageMedia,
   sendMessage,
-  sendMedia,
-  sendMediaBatch,
+  sendMediaFile,
+  sendMediaBatchFiles,
   sendSticker,
   canCreateCombinationSticker,
   createCombinationSticker,
@@ -706,8 +713,202 @@ lineRouter.post("/:accountId/send-emoji", async (c) => {
   }
 });
 
-// ─── POST /line/:accountId/send-media ─────────
-// { chatMid, dataBase64, mimeType?, filename?, mediaType? }
+// ─── メディア送信（ストリーミング・ステージング、tqmane PR #96） ───
+// 人工的な 11MB 上限は無い。実効上限はディスク空き容量（下限 512MiB）と、
+// 任意設定の VYLINE_MEDIA_SEND_MAX_BYTES。
+//
+// POST   /line/:accountId/send-media-batch/start          { chatMid, expectedItems, mute? }
+// PUT    /line/:accountId/send-media-batch/:uploadId/items/:index          raw body
+// PUT    /line/:accountId/send-media-batch/:uploadId/items/:index/preview  raw body (jpeg)
+// POST   /line/:accountId/send-media-batch/:uploadId/complete               NDJSON heartbeat + 結果
+// DELETE /line/:accountId/send-media-batch/:uploadId                        キャンセル
+// POST   /line/:accountId/send-media-stream?chatMid=...                     raw body（単体）
+// メタデータはヘッダー: Content-Type / X-Vyline-Filename(URI符号化) /
+// X-Vyline-Media-Type / X-Vyline-Duration-Ms
+
+type MediaTypeName = "image" | "video" | "audio" | "file" | "gif";
+
+function mediaMetadataFromHeaders(c: {
+  req: { header: (name: string) => string | undefined };
+}): MediaUploadMetadata {
+  const metadata: MediaUploadMetadata = {};
+  const contentType = c.req.header("content-type")?.split(";")[0]?.trim();
+  if (contentType && contentType !== "application/octet-stream") {
+    metadata.mimeType = contentType;
+  }
+  const filename = c.req.header("x-vyline-filename");
+  if (filename) {
+    try {
+      metadata.filename = decodeURIComponent(filename);
+    } catch {
+      metadata.filename = filename;
+    }
+  }
+  const mediaType = c.req.header("x-vyline-media-type");
+  if (mediaType) metadata.mediaType = mediaType as MediaTypeName;
+  const duration = c.req.header("x-vyline-duration-ms");
+  if (duration != null && duration !== "") metadata.durationMs = Number(duration);
+  return metadata;
+}
+
+function handleMediaError(err: unknown, c: Parameters<typeof handleError>[1]) {
+  if (err instanceof MediaSendUploadError) {
+    return c.json({ ok: false, error: err.message }, err.status as 400);
+  }
+  return handleError(err, c);
+}
+
+/**
+ * 長時間送信の完了待ちを NDJSON heartbeat で返す。Bun の idleTimeout（120s）や
+ * リバースプロキシのアイドル切断で、最大2時間の送信待ちが切れないようにする。
+ * 最終行が結果 JSON。ステージングファイルの後片付けは送信が settle してから
+ * 行う（応答タイムアウト後も実送信がファイルを読み続け得るため）。
+ */
+function mediaSendResultStream<T extends Record<string, unknown>>(
+  work: Promise<T>,
+  cleanup: () => Promise<void>,
+): Response {
+  void work.then(cleanup, cleanup);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const heartbeat = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify({ type: "pending" })}\n`));
+        } catch {
+          clearInterval(heartbeat);
+        }
+      }, 20_000);
+      try {
+        controller.enqueue(encoder.encode(`${JSON.stringify({ type: "pending" })}\n`));
+        const result = await work;
+        controller.enqueue(encoder.encode(`${JSON.stringify({ type: "result", ...result })}\n`));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const isTimeout = message.includes("timed out");
+        controller.enqueue(
+          encoder.encode(
+            `${JSON.stringify({
+              type: "result",
+              ok: false,
+              error: isTimeout ? "timeout" : message,
+              ...(isTimeout ? { timedOut: true, deliveryStatus: "unknown" } : {}),
+              ...(err instanceof MediaSendUploadError ? { status: err.status } : {}),
+            })}\n`,
+          ),
+        );
+      } finally {
+        clearInterval(heartbeat);
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
+  });
+}
+
+lineRouter.post("/:accountId/send-media-batch/start", async (c) => {
+  const accountId = c.req.param("accountId");
+  const body = await c.req
+    .json<{ chatMid?: string; expectedItems?: number; mute?: boolean }>()
+    .catch(() => ({}) as { chatMid?: string; expectedItems?: number; mute?: boolean });
+  try {
+    const started = await createMediaBatchUpload(
+      accountId,
+      body.chatMid ?? "",
+      body.expectedItems ?? 0,
+      body.mute ?? false,
+    );
+    return c.json({ ok: true, ...started });
+  } catch (err) {
+    return handleMediaError(err, c);
+  }
+});
+
+lineRouter.put("/:accountId/send-media-batch/:uploadId/items/:index", async (c) => {
+  const { accountId, uploadId, index } = c.req.param();
+  try {
+    const result = await stageMediaBatchItem(
+      accountId,
+      uploadId,
+      Number(index),
+      c.req.raw,
+      mediaMetadataFromHeaders(c),
+    );
+    return c.json({ ok: true, ...result });
+  } catch (err) {
+    return handleMediaError(err, c);
+  }
+});
+
+lineRouter.put("/:accountId/send-media-batch/:uploadId/items/:index/preview", async (c) => {
+  const { accountId, uploadId, index } = c.req.param();
+  try {
+    const result = await stageMediaBatchItemPreview(accountId, uploadId, Number(index), c.req.raw);
+    return c.json({ ok: true, ...result });
+  } catch (err) {
+    return handleMediaError(err, c);
+  }
+});
+
+lineRouter.post("/:accountId/send-media-batch/:uploadId/complete", async (c) => {
+  const { accountId, uploadId } = c.req.param();
+  let taken: ReturnType<typeof takeMediaBatchUpload>;
+  try {
+    taken = takeMediaBatchUpload(accountId, uploadId);
+  } catch (err) {
+    return handleMediaError(err, c);
+  }
+  const work = sendMediaBatchFiles(accountId, taken.chatMid, taken.items, {
+    mute: taken.mute,
+  }).then((result) => ({
+    ok: !result.error && result.count === taken.items.length,
+    count: result.count,
+    messageIds: result.messageIds,
+    ...(result.error ? { error: result.error } : {}),
+  }));
+  return mediaSendResultStream(work, () => removeMediaBatchUpload(accountId, uploadId, true));
+});
+
+lineRouter.delete("/:accountId/send-media-batch/:uploadId", async (c) => {
+  const { accountId, uploadId } = c.req.param();
+  await removeMediaBatchUpload(accountId, uploadId, true);
+  return c.json({ ok: true });
+});
+
+lineRouter.post("/:accountId/send-media-stream", async (c) => {
+  const accountId = c.req.param("accountId");
+  const chatMid = c.req.query("chatMid") ?? "";
+  if (!chatMid) return c.json({ ok: false, error: "chatMid required" }, 400);
+  const mute = c.req.query("mute") === "1";
+  let upload: Awaited<ReturnType<typeof stageStandaloneMediaUpload>>;
+  try {
+    upload = await stageStandaloneMediaUpload(c.req.raw, mediaMetadataFromHeaders(c));
+  } catch (err) {
+    return handleMediaError(err, c);
+  }
+  const work = sendMediaFile(accountId, chatMid, upload, {
+    mimeType: upload.mimeType,
+    filename: upload.filename,
+    mediaType: upload.mediaType,
+    durationMs: upload.durationMs,
+    mute,
+  }).then(() => ({ ok: true }));
+  return mediaSendResultStream(work, () => removeStandaloneMediaUpload(upload));
+});
+
+// ─── POST /line/:accountId/send-media（旧 base64 JSON、互換用） ───
+// { chatMid, dataBase64, mimeType?, filename?, mediaType?, durationMs?, mute? }
+// サイズ上限は任意設定 VYLINE_MEDIA_SEND_MAX_BYTES のみ。デコード後は
+// ステージングファイル経由で送る（送信経路はストリーミング版と同一）。
+
+function decodeBase64Media(dataBase64: string): Uint8Array {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64) || dataBase64.length % 4 !== 0) {
+    throw new MediaSendUploadError("invalid dataBase64", 400);
+  }
+  return new Uint8Array(Buffer.from(dataBase64, "base64"));
+}
 
 lineRouter.post("/:accountId/send-media", async (c) => {
   const accountId = c.req.param("accountId");
@@ -716,94 +917,119 @@ lineRouter.post("/:accountId/send-media", async (c) => {
     dataBase64?: string;
     mimeType?: string;
     filename?: string;
-    mediaType?: "image" | "video" | "audio" | "file" | "gif";
+    mediaType?: MediaTypeName;
+    durationMs?: number;
+    mute?: boolean;
   }>();
 
   if (!body.chatMid || !body.dataBase64) {
     return c.json({ ok: false, error: "chatMid and dataBase64 required" }, 400);
   }
-  if (body.dataBase64.length > MAX_MEDIA_BASE64_CHARS) {
-    return c.json({ ok: false, error: "file too large" }, 413);
-  }
 
+  let upload: Awaited<ReturnType<typeof stageMediaBytes>> | undefined;
   try {
-    const opts: {
-      mimeType?: string;
-      filename?: string;
-      mediaType?: "image" | "video" | "audio" | "file" | "gif";
-    } = {};
-    if (body.mimeType) opts.mimeType = body.mimeType;
-    if (body.filename) opts.filename = body.filename;
-    if (body.mediaType) opts.mediaType = body.mediaType;
-    await sendMedia(accountId, body.chatMid, body.dataBase64, opts);
+    upload = await stageMediaBytes(decodeBase64Media(body.dataBase64), {
+      mimeType: body.mimeType,
+      filename: body.filename,
+      mediaType: body.mediaType,
+      durationMs: body.durationMs,
+    });
+    const staged = upload;
+    const work = sendMediaFile(accountId, body.chatMid, staged, {
+      mimeType: body.mimeType,
+      filename: body.filename,
+      mediaType: body.mediaType,
+      durationMs: body.durationMs,
+      mute: body.mute === true,
+    });
+    void work.then(
+      () => removeStandaloneMediaUpload(staged),
+      () => removeStandaloneMediaUpload(staged),
+    );
+    await work;
     return c.json({ ok: true });
   } catch (err) {
-    return handleError(err, c);
+    // 後片付けは送信 settle 後に登録済み（送信中のファイルを消さない）。
+    // ステージング自体の失敗時は upload が未設定で、ファイルも残らない。
+    void upload;
+    return handleMediaError(err, c);
   }
 });
 
-// ─── POST /line/:accountId/send-media-batch ───────
-// { chatMid, items: [{ dataBase64, mimeType?, filename?, mediaType? }] }
+// ─── POST /line/:accountId/send-media-batch（旧 base64 JSON、互換用） ───
+// { chatMid, items: [{ dataBase64, mimeType?, filename?, mediaType?, durationMs? }], mute? }
 
 lineRouter.post("/:accountId/send-media-batch", async (c) => {
   const accountId = c.req.param("accountId");
   const body = await c.req.json<{
     chatMid?: string;
+    mute?: boolean;
     items?: Array<{
       dataBase64?: string;
       mimeType?: string;
       filename?: string;
-      mediaType?: "image" | "video" | "audio" | "file" | "gif";
+      mediaType?: MediaTypeName;
+      durationMs?: number;
     }>;
   }>();
 
   if (!body.chatMid || !Array.isArray(body.items) || body.items.length === 0) {
     return c.json({ ok: false, error: "chatMid and items required" }, 400);
   }
-  if (body.items.length > MAX_MEDIA_BATCH_ITEMS) {
+  if (body.items.length > MEDIA_SEND_MAX_BATCH_ITEMS) {
     return c.json({ ok: false, error: "too many media items" }, 413);
   }
+  if (body.items.some((item) => !item?.dataBase64)) {
+    // 黙って除外すると count < items.length になりクライアントが二重送信しかねない
+    return c.json({ ok: false, error: "all items require dataBase64" }, 400);
+  }
 
+  const staged: Array<Awaited<ReturnType<typeof stageMediaBytes>>> = [];
   try {
-    if (body.items.some((item) => !item?.dataBase64)) {
-      // 黙めて除外すると count < items.length になりクライアントが二重送信しかねない
-      return c.json({ ok: false, error: "all items require dataBase64" }, 400);
+    for (const item of body.items) {
+      staged.push(
+        await stageMediaBytes(decodeBase64Media(item.dataBase64!), {
+          mimeType: item.mimeType,
+          filename: item.filename,
+          mediaType: item.mediaType,
+          durationMs: item.durationMs,
+        }),
+      );
     }
-    const items = body.items
-      .filter((item): item is NonNullable<typeof item> & { dataBase64: string } =>
-        Boolean(item?.dataBase64),
-      )
-      .map((item) => {
-        const opts: {
-          dataBase64: string;
-          mimeType?: string;
-          filename?: string;
-          mediaType?: "image" | "video" | "audio" | "file" | "gif";
-        } = { dataBase64: item.dataBase64 };
-        if (item.mimeType) opts.mimeType = item.mimeType;
-        if (item.filename) opts.filename = item.filename;
-        if (item.mediaType) opts.mediaType = item.mediaType;
-        return opts;
-      });
-
-    if (items.length === 0) {
-      return c.json({ ok: false, error: "items required" }, 400);
-    }
-
-    const encodedBytes = items.reduce((sum, item) => sum + item.dataBase64.length, 0);
-    if (encodedBytes > MAX_MEDIA_BATCH_BASE64_CHARS) {
-      return c.json({ ok: false, error: "media batch too large" }, 413);
-    }
-    for (const item of items) {
-      if (item.dataBase64.length > MAX_MEDIA_BASE64_CHARS) {
-        return c.json({ ok: false, error: "file too large" }, 413);
-      }
-    }
-
-    const count = await sendMediaBatch(accountId, body.chatMid, items);
-    return c.json({ ok: true, count });
+    const work = sendMediaBatchFiles(
+      accountId,
+      body.chatMid,
+      staged.map((upload) => ({
+        path: upload.path,
+        sizeBytes: upload.sizeBytes,
+        mimeType: upload.mimeType,
+        filename: upload.filename,
+        mediaType: upload.mediaType,
+        durationMs: upload.durationMs,
+      })),
+      { mute: body.mute === true },
+    );
+    void work.then(
+      () => Promise.all(staged.map((upload) => removeStandaloneMediaUpload(upload))),
+      () => Promise.all(staged.map((upload) => removeStandaloneMediaUpload(upload))),
+    );
+    const result = await work;
+    return c.json(
+      {
+        ok: !result.error && result.count === staged.length,
+        count: result.count,
+        messageIds: result.messageIds,
+        ...(result.error ? { error: result.error } : {}),
+      },
+      result.error && result.count === 0 ? 502 : 200,
+    );
   } catch (err) {
-    return handleError(err, c);
+    // ステージング途中の失敗では送信は始まっていないため即時後片付けできる。
+    // 送信開始後の失敗（work の reject）では settle 後 cleanup が登録済み。
+    if (staged.length < body.items.length) {
+      await Promise.all(staged.map((upload) => removeStandaloneMediaUpload(upload)));
+    }
+    return handleMediaError(err, c);
   }
 });
 

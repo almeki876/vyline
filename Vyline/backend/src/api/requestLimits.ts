@@ -1,13 +1,21 @@
 import type { Context } from "hono";
 
-/** Encoded media limit. The decoded payload is smaller than this value. */
-export const MAX_MEDIA_BASE64_CHARS = Number(
-  process.env.VYLINE_MAX_MEDIA_BASE64_CHARS ?? 15_000_000,
-);
-export const MAX_MEDIA_BATCH_ITEMS = Number(process.env.VYLINE_MAX_MEDIA_BATCH_ITEMS ?? 32);
-export const MAX_MEDIA_BATCH_BASE64_CHARS = Number(
-  process.env.VYLINE_MAX_MEDIA_BATCH_BASE64_CHARS ?? 60_000_000,
-);
+/**
+ * Legacy base64 media endpoints have no artificial size cap (tqmane PR #96).
+ * The only limit is the optional VYLINE_MEDIA_SEND_MAX_BYTES (decoded bytes),
+ * enforced by mediaSendStaging; these helpers translate it to a pre-parse
+ * Content-Length bound so an oversized JSON body is rejected before parsing.
+ * Returns null when no cap is configured.
+ */
+export function legacyMediaBase64BodyLimit(itemCount: number): number | null {
+  const raw = process.env.VYLINE_MEDIA_SEND_MAX_BYTES;
+  if (!raw || !raw.trim()) return null;
+  const maxBytes = Number(raw.trim());
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) return null;
+  const encodedPerItem = Math.ceil(maxBytes / 3) * 4;
+  // JSON framing / metadata headroom per item.
+  return encodedPerItem * Math.max(1, itemCount) + 1_000_000 * Math.max(1, itemCount);
+}
 export const MAX_RAW_MEDIA_BYTES = Number(
   process.env.VYLINE_MAX_RAW_MEDIA_BYTES ?? 16 * 1024 * 1024,
 );

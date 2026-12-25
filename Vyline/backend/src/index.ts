@@ -50,11 +50,7 @@ import {
   initializeDiagnostics,
 } from "./service/diagnosticsService.js";
 import { redactError } from "./service/redaction.js";
-import {
-  isMalformedJsonError,
-  MAX_MEDIA_BASE64_CHARS,
-  MAX_MEDIA_BATCH_BASE64_CHARS,
-} from "./api/requestLimits.js";
+import { isMalformedJsonError, legacyMediaBase64BodyLimit } from "./api/requestLimits.js";
 import { resolveCorsOrigin } from "./api/corsPolicy.js";
 import { maintainCallRecordings } from "./service/callRecordingService.js";
 import { CALL_VIDEO_MAX_BYTES } from "@vyline/types";
@@ -154,16 +150,18 @@ app.use(
 // Cloudflare Access の JWT をバックエンドでも検証する (VYLINE_CF_ACCESS_* 設定時のみ有効)。
 app.use("*", requireCfAccess);
 
-// JSONメディアは互換上Base64を受け取るため、解析前にも総量を制限する。
-// Androidバックアップ等の大きなraw uploadはこの制限対象にしない。
+// 旧JSONメディア（base64互換経路）は人工的なサイズ上限を持たない。
+// 任意上限 VYLINE_MEDIA_SEND_MAX_BYTES が設定された場合だけ、解析前に
+// Content-Length で弾く。ストリーミング・ステージング経路
+// （send-media-stream / send-media-batch/*）はこの制限対象にしない。
 app.use("*", async (c, next) => {
   const path = c.req.path.replace(/^\/api/, "");
   const length = Number(c.req.header("content-length") ?? "");
   if (Number.isSafeInteger(length) && length >= 0) {
     const limit = path.endsWith("/send-media")
-      ? MAX_MEDIA_BASE64_CHARS + 1_000_000
+      ? legacyMediaBase64BodyLimit(1)
       : path.endsWith("/send-media-batch")
-        ? MAX_MEDIA_BATCH_BASE64_CHARS + 2_000_000
+        ? legacyMediaBase64BodyLimit(64)
         : null;
     if (limit !== null && length > limit) {
       return c.json({ ok: false, error: "request body too large" }, 413);
