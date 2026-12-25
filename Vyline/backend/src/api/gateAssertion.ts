@@ -16,7 +16,9 @@
  * この経路だけ即時に無効化できる (既存セッションは影響を受けない)。
  */
 import { importJWK, jwtVerify, type JWK } from "jose";
+import { createHash } from "node:crypto";
 import { childLogger } from "../logger.js";
+import { verifyCfAccessAssertion } from "./cfAccess.js";
 
 const log = childLogger("api:gate-assertion");
 
@@ -70,7 +72,30 @@ function prune(now: number): void {
  */
 export async function verifyGateAssertion(
   headerValue: string | undefined,
+  accessHeaderValue?: string | undefined,
 ): Promise<{ deviceId: string } | null> {
+  // 本線 (2026-12-26 決定): Cloudflare Access JWT を証明として使う。
+  // VYLINE_CF_ACCESS_TEAM_DOMAIN / VYLINE_CF_ACCESS_AUD 設定時のみ有効。
+  // ポリシーで本人だけに絞られた Access アプリの AUD を検証するため、
+  // 通過した本人であることが根拠になる。メールアドレス自体は記録しない。
+  const access = await verifyCfAccessAssertion(accessHeaderValue);
+  if (access && (access.email || access.sub)) {
+    const deviceId = createHash("sha256")
+      .update(String(access.sub || access.email))
+      .digest("hex")
+      .slice(0, 32);
+    const now = Date.now();
+    prune(now);
+    const attempts = attemptsByDevice.get(deviceId) ?? [];
+    if (attempts.length >= SELF_PAIRING_LIMIT) {
+      log.warn({ deviceId }, "gate self-pairing rate limit exceeded");
+      return null;
+    }
+    attemptsByDevice.set(deviceId, [...attempts, now]);
+    return { deviceId };
+  }
+  // 併存期間: 入口 Worker の署名付き証明も受け付ける。
+  // Access 切替完了後はこの経路を削除する。
   if (!headerValue) return null;
   const jwk = loadPublicJwk();
   if (!jwk) return null;

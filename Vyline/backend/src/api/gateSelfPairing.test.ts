@@ -157,6 +157,47 @@ if (process.env.VYLINE_GATE_SELF_PAIRING_TEST_CHILD !== "1") {
       expect(chosen.status).toBe(200);
     });
 
+    test("Cloudflare Access JWT alone self-pairs; wrong audience is rejected", async () => {
+      setSelfPairingAccountProviderForTest(async () => [{ accountId: "account-1" }]);
+      const rsa = await generateKeyPair("RS256", { extractable: true });
+      const publicJwk = await exportJWK(rsa.publicKey);
+      publicJwk.kid = "access-test-key";
+      publicJwk.alg = "RS256";
+      const team = "https://example.cloudflareaccess.com";
+      process.env.VYLINE_CF_ACCESS_TEAM_DOMAIN = team;
+      process.env.VYLINE_CF_ACCESS_AUD = "test-aud";
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        if (String(input) === `${team}/cdn-cgi/access/certs`) {
+          return Response.json({ keys: [publicJwk] });
+        }
+        throw new Error(`unexpected fetch: ${String(input)}`);
+      }) as typeof fetch;
+      try {
+        const makeToken = (aud: string) =>
+          new SignJWT({ email: "owner@example.com" })
+            .setProtectedHeader({ alg: "RS256", kid: "access-test-key" })
+            .setIssuer(team)
+            .setAudience(aud)
+            .setSubject("user-1")
+            .setIssuedAt()
+            .setExpirationTime("1h")
+            .sign(rsa.privateKey);
+        const ok = await selfPairingRequest({
+          "cf-access-jwt-assertion": await makeToken("test-aud"),
+        });
+        expect(ok.status).toBe(200);
+        const wrong = await selfPairingRequest({
+          "cf-access-jwt-assertion": await makeToken("other-aud"),
+        });
+        expect(wrong.status).toBe(403);
+      } finally {
+        globalThis.fetch = originalFetch;
+        Reflect.deleteProperty(process.env, "VYLINE_CF_ACCESS_TEAM_DOMAIN");
+        Reflect.deleteProperty(process.env, "VYLINE_CF_ACCESS_AUD");
+      }
+    });
+
     test("assertion does not open management operations", async () => {
       setSelfPairingAccountProviderForTest(async () => [{ accountId: "account-1" }]);
       const headers = {

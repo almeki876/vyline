@@ -142,7 +142,10 @@ async function listSelfPairingAccounts(): Promise<SelfPairingAccount[]> {
 }
 
 subdeviceRouter.post("/self-pairing", async (c) => {
-  const assertion = await verifyGateAssertion(c.req.header(GATE_ASSERTION_HEADER));
+  const assertion = await verifyGateAssertion(
+    c.req.header(GATE_ASSERTION_HEADER),
+    c.req.header("cf-access-jwt-assertion"),
+  );
   if (!assertion) {
     return c.json({ ok: false, error: "gate assertion required" }, 403);
   }
