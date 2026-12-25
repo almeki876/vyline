@@ -17,7 +17,13 @@ import {
   isAllowedCallTarget,
   isGroupCallTarget,
 } from "../call/allowlist.js";
-import { findIncomingCall, finishIncomingCall } from "../call/incomingCallRegistry.js";
+import {
+  findIncomingCall,
+  finishIncomingCall,
+  IncomingCallUnavailableError,
+} from "../call/incomingCallRegistry.js";
+
+export { IncomingCallUnavailableError };
 import { assertChatUnlocked, requireClient } from "./lineService/runtime.js";
 
 export { CallNotAllowedError, callAllowlistHint };
@@ -183,17 +189,20 @@ export async function answerDirectCall(
   callMid: string,
 ): Promise<import("../call/callManager.js").CallSessionSnapshot> {
   const incoming = findIncomingCall(accountId, callMid);
-  if (!incoming) throw new Error("着信が見つからないか、すでに終了しています");
+  if (!incoming)
+    throw new IncomingCallUnavailableError("着信が見つからないか、すでに終了しています");
   // 実機ログで CANCEL が届かず残存した着信への応答試行（77分後）が PLANET タイムアウトに
   // なった。stale な着信は即時エラーにして 10s の無駄なシグナリングをしない。
   if (Date.now() - incoming.receivedAt > 120_000) {
     finishIncomingCall(accountId, callMid);
-    throw new Error("着信はすでに終了しています");
+    throw new IncomingCallUnavailableError("着信はすでに終了しています");
   }
-  if (!incoming.route) throw new Error("この着信には応答用の通話ルートがありません");
+  if (!incoming.route)
+    throw new IncomingCallUnavailableError("この着信には応答用の通話ルートがありません");
   if (!incoming.communicationId)
-    throw new Error("この着信には応答用の communicationId がありません");
-  if (!incoming.callerMid.startsWith("u")) throw new Error("1:1 着信のみ応答できます");
+    throw new IncomingCallUnavailableError("この着信には応答用の communicationId がありません");
+  if (!incoming.callerMid.startsWith("u"))
+    throw new IncomingCallUnavailableError("1:1 着信のみ応答できます");
 
   await assertChatUnlocked(accountId, incoming.chatMid);
   const client = requireClient(accountId);
