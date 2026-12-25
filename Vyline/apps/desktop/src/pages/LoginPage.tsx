@@ -80,6 +80,10 @@ export function LoginPage() {
   const [subdeviceName, setSubdeviceName] = useState("");
   const [subdeviceMessage, setSubdeviceMessage] = useState<string | null>(null);
   const [subdevicePending, setSubdevicePending] = useState(false);
+  const [selfPairingAccounts, setSelfPairingAccounts] = useState<Array<{
+    accountId: string;
+    displayName?: string;
+  }> | null>(null);
 
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -251,6 +255,38 @@ export function LoginPage() {
       const result = await api.subdevices.complete(pairingToken, subdeviceName, platform);
       if (!result.ok || !result.sessionToken || !result.device) {
         throw new Error(result.error ?? "サブデバイス接続に失敗しました。");
+      }
+      localStorage.setItem("vyline:subdevice-session", result.sessionToken);
+      setStoreAccountId(result.device.accountId);
+      setScreen("chat");
+      navigate("/", { replace: true });
+    } catch (error) {
+      setSubdeviceMessage(
+        error instanceof Error ? error.message : "サブデバイス接続に失敗しました。",
+      );
+    } finally {
+      setSubdevicePending(false);
+    }
+  };
+
+  // 入口ゲート + 信頼端末を通ったブラウザは QR なしで接続できる
+  // (証明は入口 Worker が付ける。通っていない場合はサーバーが拒否する)。
+  const handleSelfPairing = async (accountId?: string) => {
+    setSubdeviceMessage(null);
+    setSubdevicePending(true);
+    try {
+      const platform = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+        ? "ios"
+        : /Android/i.test(navigator.userAgent)
+          ? "android"
+          : "web";
+      const result = await api.subdevices.selfPairing(subdeviceName, platform, accountId);
+      if (result.accounts && result.accounts.length > 0) {
+        setSelfPairingAccounts(result.accounts);
+        return;
+      }
+      if (!result.ok || !result.sessionToken || !result.device) {
+        throw new Error(uiText("接続できませんでした。入口から開き直してください。"));
       }
       localStorage.setItem("vyline:subdevice-session", result.sessionToken);
       setStoreAccountId(result.device.accountId);
@@ -608,6 +644,38 @@ export function LoginPage() {
 
           {tab === "subdevice" && (
             <form onSubmit={handleSubdeviceConnect} className="space-y-4">
+              <div className="rounded-xl border border-[var(--vy-border)] bg-[var(--vy-surface-2)] p-4 text-sm space-y-3">
+                <p>{uiText("入口の認証を通った端末は、QRコードなしで接続できます。")}</p>
+                {selfPairingAccounts ? (
+                  <div className="space-y-2">
+                    <p className="text-[var(--vy-text-dim)]">
+                      {uiText("アカウントを選んでください")}
+                    </p>
+                    {selfPairingAccounts.map((account) => (
+                      <button
+                        key={account.accountId}
+                        type="button"
+                        disabled={subdevicePending}
+                        onClick={() => void handleSelfPairing(account.accountId)}
+                        className="w-full py-2.5 rounded-xl text-sm font-medium text-[var(--vy-accent-contrast)] disabled:opacity-50"
+                        style={{ background: "var(--vy-accent)" }}
+                      >
+                        {account.displayName || account.accountId}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={subdevicePending}
+                    onClick={() => void handleSelfPairing()}
+                    className="w-full py-2.5 rounded-xl text-sm font-medium text-[var(--vy-accent-contrast)] disabled:opacity-50"
+                    style={{ background: "var(--vy-accent)" }}
+                  >
+                    {subdevicePending ? "接続中…" : uiText("この端末を接続")}
+                  </button>
+                )}
+              </div>
               <div className="rounded-xl border border-[var(--vy-border)] bg-[var(--vy-surface-2)] p-4 text-sm">
                 <p className="font-semibold">{uiText("PCのVylineに接続")}</p>
                 <ol className="mt-3 list-decimal space-y-2 pl-5 text-[var(--vy-text-dim)]">

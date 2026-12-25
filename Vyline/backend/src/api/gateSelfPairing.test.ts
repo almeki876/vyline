@@ -1,0 +1,187 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "bun:test";
+
+// サブデバイスストアが import 時にデータディレクトリを読むため、
+// subdeviceStore.test.ts と同じく隔離プロセスで実行する。
+if (process.env.VYLINE_GATE_SELF_PAIRING_TEST_CHILD !== "1") {
+  test("gate self-pairing integration runs in an isolated process", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vyline-gate-self-pairing-test-"));
+    try {
+      const child = Bun.spawn([process.execPath, "test", fileURLToPath(import.meta.url)], {
+        env: {
+          ...process.env,
+          VYLINE_GATE_SELF_PAIRING_TEST_CHILD: "1",
+          VYLINE_DATA_DIR: root,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      if (code !== 0) throw new Error(`${stdout}\n${stderr}`);
+      expect(code).toBe(0);
+      expect(`${stdout}\n${stderr}`).toContain("0 fail");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+} else {
+  const { SignJWT, generateKeyPair, exportJWK } = await import("jose");
+  const { subdeviceRouter, setSelfPairingAccountProviderForTest } = await import("./subdevices.js");
+  const { isGateSelfPairingRequest } = await import("../security/policies.js");
+
+  process.env.VYLINE_LAN_ACCESS = "true";
+  const { publicKey, privateKey } = await generateKeyPair("EdDSA", { extractable: true });
+  process.env.VYLINE_GATE_ASSERTION_PUBLIC_KEY = JSON.stringify(await exportJWK(publicKey));
+
+  let jtiSeq = 0;
+  async function assertion(
+    overrides: {
+      trusted?: boolean;
+      expiresInSeconds?: number;
+      issuer?: string;
+    } = {},
+  ): Promise<string> {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({ trusted: overrides.trusted ?? true })
+      .setProtectedHeader({ alg: "EdDSA" })
+      .setIssuer(overrides.issuer ?? "vyline-gate")
+      .setAudience("vyline")
+      .setSubject("test-trusted-device")
+      .setIssuedAt(now)
+      .setExpirationTime(now + (overrides.expiresInSeconds ?? 300))
+      .setJti(`test-jti-${++jtiSeq}`)
+      .sign(privateKey);
+  }
+
+  function selfPairingRequest(headers: Record<string, string>, body: unknown = {}) {
+    return subdeviceRouter.request("/self-pairing", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-vyline-installation-id": crypto.randomUUID(),
+        "x-vyline-local-request": "0",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  describe("gate self-pairing authorization", () => {
+    test("middleware exception matches only the exact self-pairing POST", () => {
+      expect(isGateSelfPairingRequest("/api/auth/subdevices/self-pairing", "POST")).toBe(true);
+      expect(isGateSelfPairingRequest("/api/auth/subdevices/self-pairing", "GET")).toBe(false);
+      expect(isGateSelfPairingRequest("/api/auth/subdevices/pairing", "POST")).toBe(false);
+      expect(isGateSelfPairingRequest("/api/auth/subdevices/self-pairing/extra", "POST")).toBe(
+        false,
+      );
+    });
+
+    test("rejects missing, expired, tampered, and untrusted assertions", async () => {
+      setSelfPairingAccountProviderForTest(async () => [{ accountId: "account-1" }]);
+      expect((await selfPairingRequest({})).status).toBe(403);
+      expect(
+        (
+          await selfPairingRequest({
+            "x-vyline-gate-assertion": await assertion({ expiresInSeconds: -60 }),
+          })
+        ).status,
+      ).toBe(403);
+      const valid = await assertion();
+      const tampered = `${valid.slice(0, -2)}${valid.endsWith("aa") ? "bb" : "aa"}`;
+      expect((await selfPairingRequest({ "x-vyline-gate-assertion": tampered })).status).toBe(403);
+      expect(
+        (
+          await selfPairingRequest({
+            "x-vyline-gate-assertion": await assertion({ trusted: false }),
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await selfPairingRequest({
+            "x-vyline-gate-assertion": await assertion({ issuer: "evil" }),
+          })
+        ).status,
+      ).toBe(403);
+    });
+
+    test("valid assertion self-pairs only that browser; replay is rejected", async () => {
+      setSelfPairingAccountProviderForTest(async () => [{ accountId: "account-1" }]);
+      const token = await assertion();
+      const response = await selfPairingRequest(
+        { "x-vyline-gate-assertion": token },
+        { name: "外出先ブラウザ", platform: "web" },
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        ok: boolean;
+        sessionToken?: string;
+        device?: { accountId: string };
+      };
+      expect(body.ok).toBe(true);
+      expect(body.sessionToken).toBeTruthy();
+      expect(body.device?.accountId).toBe("account-1");
+      // 同じ証明 (jti) の再利用は拒否する。
+      expect((await selfPairingRequest({ "x-vyline-gate-assertion": token })).status).toBe(403);
+    });
+
+    test("multiple accounts require an explicit, logged-in choice", async () => {
+      setSelfPairingAccountProviderForTest(async () => [
+        { accountId: "account-1", displayName: "一郎" },
+        { accountId: "account-2", displayName: "二郎" },
+      ]);
+      const choice = await selfPairingRequest({
+        "x-vyline-gate-assertion": await assertion(),
+      });
+      expect(choice.status).toBe(409);
+      const choiceBody = (await choice.json()) as { accounts?: unknown[] };
+      expect(choiceBody.accounts).toHaveLength(2);
+
+      const unknown = await selfPairingRequest(
+        { "x-vyline-gate-assertion": await assertion() },
+        { accountId: "account-unknown" },
+      );
+      expect(unknown.status).toBe(403);
+
+      const chosen = await selfPairingRequest(
+        { "x-vyline-gate-assertion": await assertion() },
+        { accountId: "account-2" },
+      );
+      expect(chosen.status).toBe(200);
+    });
+
+    test("assertion does not open management operations", async () => {
+      setSelfPairingAccountProviderForTest(async () => [{ accountId: "account-1" }]);
+      const headers = {
+        "x-vyline-gate-assertion": await assertion(),
+        "x-vyline-local-request": "0",
+        "content-type": "application/json",
+      };
+      const pairing = await subdeviceRouter.request("/pairing", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ accountId: "account-1" }),
+      });
+      expect(pairing.status).toBe(403);
+      const list = await subdeviceRouter.request("/", { headers });
+      expect(list.status).toBe(403);
+      const remove = await subdeviceRouter.request("/some-device", {
+        method: "DELETE",
+        headers,
+      });
+      expect(remove.status).toBe(403);
+      const block = await subdeviceRouter.request("/some-device/block", {
+        method: "POST",
+        headers,
+      });
+      expect(block.status).toBe(403);
+    });
+  });
+}

@@ -1197,5 +1197,8 @@
   "映像の送信を停止しました。音声通話は継続します": "Das Senden des Videos wurde gestoppt. Der Sprachanruf läuft weiter.",
   "カメラの使用が許可されていません": "Die Verwendung der Kamera ist nicht erlaubt",
   "カメラを開始できませんでした": "Die Kamera konnte nicht gestartet werden",
-  "almeki876": "almeki876"
+  "almeki876": "almeki876",
+  "入口の認証を通った端末は、QRコードなしで接続できます。": "Geräte, die die Eingangsauthentifizierung bestanden haben, können sich ohne QR-Code verbinden.",
+  "アカウントを選んでください": "Konto auswählen",
+  "接続できませんでした。入口から開き直してください。": "Verbindung fehlgeschlagen. Bitte über den Eingang erneut öffnen."
 }

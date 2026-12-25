@@ -14,6 +14,10 @@ import {
   type Subdevice,
 } from "../storage/subdeviceStore.js";
 import { removeSubscriptionsByInstallationHash } from "../push/pushStore.js";
+import { GATE_ASSERTION_HEADER, verifyGateAssertion } from "./gateAssertion.js";
+import { childLogger } from "../logger.js";
+
+const log = childLogger("api:subdevices");
 
 export const subdeviceRouter = new Hono();
 
@@ -103,6 +107,77 @@ subdeviceRouter.post("/pairing", async (c) => {
         }
       })(),
   });
+});
+
+// ---------------------------------------------------------------------------
+// セルフペアリング (フォーク独自、PORTING.md 参照)。
+//
+// 入口 Worker ゲート + 信頼端末を通ったブラウザだけが、署名付き短命証明
+// (gateAssertion.ts) を付けて自分の接続を発行できる。証明なし・期限切れ・
+// 改ざん・信頼端末なしはすべて 403。ここで開けるのは「そのブラウザ自身の
+// 接続登録」だけで、一覧・削除・ブロック・ペアリング発行 (QR用) などの
+// 管理操作は従来どおり local-only のまま。
+// ---------------------------------------------------------------------------
+export type SelfPairingAccount = { accountId: string; displayName?: string | undefined };
+type SelfPairingAccountProvider = () => Promise<SelfPairingAccount[]>;
+
+let selfPairingAccountProvider: SelfPairingAccountProvider | null = null;
+
+/** テスト用: ログイン中アカウント一覧の取得元を差し替える。 */
+export function setSelfPairingAccountProviderForTest(
+  provider: SelfPairingAccountProvider | null,
+): void {
+  selfPairingAccountProvider = provider;
+}
+
+async function listSelfPairingAccounts(): Promise<SelfPairingAccount[]> {
+  if (selfPairingAccountProvider) return selfPairingAccountProvider();
+  const { listAccounts, getClient } = await import("../line/clientManager.js");
+  return listAccounts().map((accountId) => ({
+    accountId,
+    displayName: getClient(accountId)?.base.profile?.displayName
+      ? String(getClient(accountId)?.base.profile?.displayName)
+      : undefined,
+  }));
+}
+
+subdeviceRouter.post("/self-pairing", async (c) => {
+  const assertion = await verifyGateAssertion(c.req.header(GATE_ASSERTION_HEADER));
+  if (!assertion) {
+    return c.json({ ok: false, error: "gate assertion required" }, 403);
+  }
+  const deviceId = installationId(c);
+  if (!isValidInstallationId(deviceId)) {
+    return c.json({ ok: false, error: "valid device installation ID required" }, 400);
+  }
+  const body = await c.req
+    .json<{ accountId?: string; name?: string; platform?: Subdevice["platform"] }>()
+    .catch((): { accountId?: string; name?: string; platform?: Subdevice["platform"] } => ({}));
+  const accounts = await listSelfPairingAccounts();
+  if (accounts.length === 0) {
+    return c.json({ ok: false, error: "no logged-in account" }, 409);
+  }
+  const accountId = body.accountId ?? (accounts.length === 1 ? accounts[0]!.accountId : undefined);
+  if (!accountId) {
+    // 複数アカウント時は画面で選ばせる。返すのは選択に必要な最小限だけ。
+    return c.json({ ok: false, error: "account selection required", accounts }, 409);
+  }
+  if (!accounts.some((account) => account.accountId === accountId)) {
+    return c.json({ ok: false, error: "account not logged in" }, 403);
+  }
+  const platform = ["ios", "android", "web", "unknown"].includes(body.platform ?? "")
+    ? body.platform!
+    : "unknown";
+  const pairing = await createPairing(accountId);
+  const result = await completePairing(pairing.token, body.name ?? "", platform, deviceId);
+  if (!result) {
+    return c.json({ ok: false, error: "pairing expired or already used" }, 410);
+  }
+  log.info(
+    { gateDeviceId: assertion.deviceId, accountId, deviceId: result.device.id },
+    "gate self-pairing completed",
+  );
+  return c.json({ ok: true, ...result });
 });
 
 subdeviceRouter.get("/pairing/:token", async (c) => {

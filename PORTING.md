@@ -68,6 +68,7 @@
 | 遠隔ログイン画面はサブデバイス接続のみ表示 | `GET /healthz` の応答に `lanAccess` / `localRequest` を追加。ログイン画面はマウント時に /healthz を取得し、LAN モードかつ電話自身（127.0.0.1）以外からのアクセスの場合だけ、メール / QR / トークンのタブを出さず、サブデバイスタブを初期選択にする（取得失敗時は従来表示） | LAN モードでは主ログインがサーバー側で 403 "local request required" になり使えないのに、従来はタブが見えており、押して初めて失敗に気づく状態だった。サーバー側の拒否（強制）は不変で、表示だけを実態に合わせたもの |
 | 依存パッケージのセキュリティ更新（ws / minimatch） | ルート `package.json` の overrides で ws を `^8.23.0`、minimatch を `^11.0.8` へ引き上げ（解決結果: ws 8.23.1 / minimatch 11.0.10）、`Vyline/cloudflare/package.json` の overrides に ws `^8.23.0` を追加し、両ロックファイルを更新 | Security Scan（OSV）が ws の GHSA-37g9-w4hg-h9qr と minimatch の GHSA-cf2h-pxjq-68xw 他2件（計5件）を検出したため。いずれも修正済みバージョンへの引き上げで解消 |
 | リリースノート表示のオンオフ切替 | 設定に `showWhatsNewOnUpdate`（既定 ON）を追加。OFF のときはアップデート後の What's New 自動表示を行わず、設定「情報」内の What's New への導線も出さない。トグルは設定「更新」に配置し、新規 UI 文字列2件を source-strings.json と全11ロケールへ追加 | 更新のたびにリリースノートが自動表示されるのを止めたいという要望に応えるため。サーバー側の変更は無し |
+| 入口ゲート連携のセルフペアリング | 入口 Worker が合言葉＋信頼端末を通ったブラウザへ署名付き短命証明 (Ed25519 JWT、5分) を付け、本体 (`backend/src/api/gateAssertion.ts`、`jose` で検証) は証明が正しい場合に限りそのブラウザ自身のサブデバイス接続登録 (`POST /api/auth/subdevices/self-pairing`) だけを許可する。公開鍵は既定で自フォーク入口用を埋め込み、`VYLINE_GATE_ASSERTION_PUBLIC_KEY` で差し替え・無効化 (`off`) 可能。秘密鍵は Worker secret のみ。ログイン画面に導線を追加 | サーバーが Galaxy A30 で、QR発行できる画面を日常的に開く人がいないため外出先で接続できなかった。上流想定の「Cloudflare Access＋サブデバイス二段階」の Access 証明検証と同型の連携を自前 Worker ゲートに足したもの。危険操作 (アカウント追加・削除、他端末管理、QR発行) は local-only のまま。弱める点: 「発行は電話自身のみ」から「ゲート＋信頼端末を通ったブラウザは自分の接続を発行できる」へ緩む。歯止めは信頼端末必須・短命証明・jti再利用防止・回数制限・監査ログ・削除/ブロックでの失効 |
 
 ## 上流 v1.2.4 取り込み（2026-12-24）
 

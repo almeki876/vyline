@@ -94,7 +94,7 @@ let mirroredSubdeviceCookieSignature = "";
  * localStorage のセッションを同一オリジンの Cookie へ複写しておく。
  * 値の実体は localStorage のものと同じで、新たな資格情報は生まれない。
  */
-function mirrorSubdeviceSessionCookies(): void {
+export function mirrorSubdeviceSessionCookies(): void {
   if (typeof document === "undefined" || typeof localStorage === "undefined") return;
   const token = localStorage.getItem("vyline:subdevice-session") ?? "";
   const installationId = token ? (getSubdeviceInstallationId() ?? "") : "";
@@ -102,9 +102,14 @@ function mirrorSubdeviceSessionCookies(): void {
   if (signature === mirroredSubdeviceCookieSignature) return;
   mirroredSubdeviceCookieSignature = signature;
   if (token) {
-    document.cookie = `${SUBDEVICE_SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; SameSite=Lax`;
+    // Max-Age を付け、ブラウザ再起動後も画像読み込みが認証に間に合うようにする。
+    // https のときだけ Secure (LAN の平文 HTTP では付けると拒否される)。
+    const attrs = `Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}${
+      typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : ""
+    }`;
+    document.cookie = `${SUBDEVICE_SESSION_COOKIE}=${encodeURIComponent(token)}; ${attrs}`;
     if (installationId) {
-      document.cookie = `${SUBDEVICE_INSTALLATION_COOKIE}=${encodeURIComponent(installationId)}; Path=/; SameSite=Lax`;
+      document.cookie = `${SUBDEVICE_INSTALLATION_COOKIE}=${encodeURIComponent(installationId)}; ${attrs}`;
     }
   } else {
     document.cookie = `${SUBDEVICE_SESSION_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`;
@@ -544,6 +549,20 @@ export const api = {
         name,
         platform,
       }),
+    // 入口 Worker ゲート + 信頼端末を通ったブラウザだけが使える
+    // セルフペアリング (証明は Worker が付ける。画面側では何も送らない)。
+    selfPairing: (
+      name: string,
+      platform: "ios" | "android" | "web" | "unknown",
+      accountId?: string,
+    ) =>
+      request<{
+        ok: boolean;
+        sessionToken?: string;
+        device?: { accountId: string };
+        accounts?: Array<{ accountId: string; displayName?: string }>;
+        error?: string;
+      }>("POST", "/auth/subdevices/self-pairing", { name, platform, accountId }),
     heartbeat: (sessionToken: string) =>
       request<{ ok: boolean; device?: { accountId: string } }>(
         "POST",

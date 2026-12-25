@@ -14,7 +14,7 @@
     },
     "Vyline/apps/desktop": {
       "name": "@vyline/desktop",
-      "version": "1.2.7",
+      "version": "1.2.8",
       "dependencies": {
         "@vyline/themes": "workspace:*",
         "@vyline/types": "workspace:*",
@@ -52,6 +52,7 @@
         "@vyline/types": "workspace:*",
         "fflate": "^0.8.3",
         "hono": "^4.13.24",
+        "jose": "^6.3.1",
         "pino": "^9.6.0",
         "pino-pretty": "^13.0.0",
         "zod": "^4.2.0",

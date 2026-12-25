@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/almeki876/vyline/releases/tag/v1.2.9"><img alt="安定版 1.2.9" src="https://img.shields.io/badge/version-1.2.9-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
+  <a href="https://github.com/almeki876/vyline/releases/tag/v1.2.10"><img alt="安定版 1.2.10" src="https://img.shields.io/badge/version-1.2.10-eeeeee?style=flat-square&amp;labelColor=181818" /></a>
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-eeeeee?style=flat-square&amp;labelColor=181818" />
   <a href="https://技術者倫理.com"><img alt="技術者倫理 遵守済み" src="https://img.shields.io/badge/%E6%8A%80%E8%A1%93%E8%80%85%E5%80%AB%E7%90%86-%E9%81%B5%E5%AE%88%E6%B8%88%E3%81%BF-0a0a0a?style=for-the-badge&amp;labelColor=ffffff" /></a>
   <img alt="runtime Bun" src="https://img.shields.io/badge/runtime-Bun-000000?style=flat-square" />
@@ -31,7 +31,7 @@
 > VylineはLINE株式会社およびLY Corporationとは関係のない非公式クライアントです。利用規約やアカウント、データに関するリスクを理解したうえで使用してください。[プライバシーとデータ](docs/user-guide/privacy-and-data.md)
 
 > [!NOTE]
-> **v1.2.9を現在の安定版・開発の基準点とします。** Desktop履歴取り込みの診断と画面内エラー表示を改善し、macOS配布版の署名検証を修正しました。オープンチャットは現在サポート対象外です。[リリース](https://github.com/almeki876/vyline/releases/tag/v1.2.9) · [変更履歴](CHANGELOG.md)
+> **v1.2.10を現在の安定版・開発の基準点とします。** Desktop履歴取り込みの診断と画面内エラー表示を改善し、macOS配布版の署名検証を修正しました。オープンチャットは現在サポート対象外です。[リリース](https://github.com/almeki876/vyline/releases/tag/v1.2.10) · [変更履歴](CHANGELOG.md)
 
 ## Vylineについて
 
@@ -50,20 +50,20 @@ VylineはLINEのトークを送受信・管理するオープンソースクラ�
 
 ## はじめる
 
-**安定版は1.2.9です。** 環境に合った手順を選んでください。
+**安定版は1.2.10です。** 環境に合った手順を選んでください。
 
 | 環境 | 入手方法 | インストール手順 |
 | --- | --- | --- |
-| Windows x64 | [Setup.exe](https://github.com/almeki876/vyline/releases/download/v1.2.9/VylineSetup-1.2.9.exe) / [ポータブルZIP](https://github.com/almeki876/vyline/releases/download/v1.2.9/Vyline-portable-1.2.9.zip)。Bun不要 | [Windows](docs/install/windows.md) |
-| Linux x64 | [tar.gz](https://github.com/almeki876/vyline/releases/download/v1.2.9/Vyline-linux-x64-1.2.9.tar.gz)。Bun不要 | [Linux](docs/install/linux.md) |
-| macOS | [Apple Silicon ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.9/Vyline-macos-arm64-1.2.9.zip) / [Intel ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.9/Vyline-macos-x64-1.2.9.zip) | [macOS](docs/install/macos.md) |
+| Windows x64 | [Setup.exe](https://github.com/almeki876/vyline/releases/download/v1.2.10/VylineSetup-1.2.10.exe) / [ポータブルZIP](https://github.com/almeki876/vyline/releases/download/v1.2.10/Vyline-portable-1.2.10.zip)。Bun不要 | [Windows](docs/install/windows.md) |
+| Linux x64 | [tar.gz](https://github.com/almeki876/vyline/releases/download/v1.2.10/Vyline-linux-x64-1.2.10.tar.gz)。Bun不要 | [Linux](docs/install/linux.md) |
+| macOS | [Apple Silicon ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.10/Vyline-macos-arm64-1.2.10.zip) / [Intel ZIP](https://github.com/almeki876/vyline/releases/download/v1.2.10/Vyline-macos-x64-1.2.10.zip) | [macOS](docs/install/macos.md) |
 | Docker / Web | amd64 / arm64のサーバーで動かす | [Docker](docs/install/docker.md) |
 | Android（Galaxy・root） | 純正カーネル向けの chroot 運用（Magisk モジュール） | [vyline-galaxy](https://github.com/almeki876/vyline-galaxy) |
 
 コマンドから始めるなら、Windows・macOS・Linuxで共通の **Bun + vyl CLI** が使えます。[vylを登録して起動する](docs/install/cli.md)
 
 導入後は[ログインと初回設定](docs/start-here.md#ログインと初回設定)へ。更新前は[アップデートガイド](docs/user-guide/update.md)を確認してください。
-配布物の整合性は[SHA256SUMS.txt](https://github.com/almeki876/vyline/releases/download/v1.2.9/SHA256SUMS.txt)で確認できます。
+配布物の整合性は[SHA256SUMS.txt](https://github.com/almeki876/vyline/releases/download/v1.2.10/SHA256SUMS.txt)で確認できます。
 
 ## 利用前の注意
 

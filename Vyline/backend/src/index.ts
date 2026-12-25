@@ -30,7 +30,11 @@ import { ensureCdnCacheDir } from "./storage/cdnAssetCache.js";
 import { ensureMediaStorageDir } from "./storage/mediaStorage.js";
 import { subdeviceRouter } from "./api/subdevices.js";
 import { tailscaleApi } from "./api/tailscale.js";
-import { isPublicPairingRequest, authorizeSubdeviceRoute } from "./security/policies.js";
+import {
+  isGateSelfPairingRequest,
+  isPublicPairingRequest,
+  authorizeSubdeviceRoute,
+} from "./security/policies.js";
 import { isSubdeviceAuthRequest, scopedAccount } from "./security/requestScope.js";
 import { getSubdeviceSession } from "./storage/subdeviceStore.js";
 import {
@@ -218,6 +222,9 @@ app.use("/api/tailscale/*", requireLocalOnLan);
 app.use("/api/*", async (c, next) => {
   if (!LAN_ACCESS || c.req.header("x-vyline-local-request") === "1") return next();
   if (isPublicPairingRequest(c.req.path, c.req.method)) return next();
+  // セルフペアリングは証明検証をルーター側で行うため、ここでは通すだけ。
+  // 証明なし・改ざんはルーターが 403 を返す (危険操作は開けない)。
+  if (isGateSelfPairingRequest(c.req.path, c.req.method)) return next();
   if (/^\/api\/debug(?:\/|$)/.test(c.req.path)) return requireLocalOnLan(c, next);
   if (/^\/api\/auth(?:\/|$)/.test(c.req.path)) {
     if (!isSubdeviceAuthRequest(c.req.path, c.req.method)) return requireLocalOnLan(c, next);
