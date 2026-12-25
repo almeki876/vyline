@@ -292,15 +292,19 @@ const SEND_TIMEOUT_MS = Number(process.env.VYLINE_SEND_TIMEOUT_MS ?? 25_000);
 
 export function runSendRpc<T>(
   accountId: string,
-  work: () => Promise<T>,
-  opts?: { timeoutMs?: number },
+  work: (signal: AbortSignal) => Promise<T>,
+  opts?: { timeoutMs?: number; abortOnTimeout?: boolean },
 ): Promise<T> {
   const timeoutMs = opts?.timeoutMs ?? SEND_TIMEOUT_MS;
   const prev = sendQueue.get(accountId) ?? Promise.resolve();
+  // メディア送信など abortOnTimeout 指定時は、応答タイムアウトで実送信も
+  // AbortSignal 経由で止める（ステージングファイルの後片付けと競合しないため）。
+  // 未指定の従来経路は signal を渡すだけで abort しない。
+  const controller = new AbortController();
   // キューは「タイムアウト race」ではなく work そのもので保持する。
   // タイムアウトで reject されても work は H2 セッションを使い続けるため、
   // 次の送信が並行すると ECONNRESET 等で連続失敗するのを防ぐ。
-  const started = prev.catch(() => undefined).then(() => work());
+  const started = prev.catch(() => undefined).then(() => work(controller.signal));
   sendQueue.set(accountId, started);
   let responseTimedOut = false;
   // race に負けた後も work は継続する。その最終結果（遅れて届いた/失敗した）
@@ -326,6 +330,7 @@ export function runSendRpc<T>(
     new Promise<T>((_, reject) => {
       setTimeout(() => {
         responseTimedOut = true;
+        if (opts?.abortOnTimeout) controller.abort();
         reject(new Error(`send timed out after ${timeoutMs}ms`));
       }, timeoutMs);
     }),

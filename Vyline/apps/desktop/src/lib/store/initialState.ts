@@ -19,7 +19,7 @@ export function createDefaultSettings(): Settings {
     bubbleTail: true,
     showStatusMessage: true,
     showBackground: true,
-    highQualityImages: false,
+    highQualityImages: true,
     mediaAutoSave: true,
     linkPreviewLimit: 3,
     proxyEnabled: false,

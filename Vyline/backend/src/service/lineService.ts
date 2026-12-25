@@ -74,8 +74,8 @@ export { pollTalkEvents, runAccountIndex } from "./lineService/sync.js";
 export { subscribeTalkEventSeqs, talkEventBufferSeq } from "./lineService/sync.js";
 export {
   sendMessage,
-  sendMedia,
-  sendMediaBatch,
+  sendMediaFile,
+  sendMediaBatchFiles,
   sendSticker,
   canCreateCombinationSticker,
   isStickerAvailableForCombinationSticker,

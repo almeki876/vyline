@@ -11,7 +11,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, unlink } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { childLogger } from "../logger.js";
@@ -278,6 +278,33 @@ export async function writeMediaStorage(
     remember(`${accountId}:${chatMid}:${messageId}`, buf, contentType);
   } catch (err) {
     log.warn({ err, messageId }, "media storage write failed");
+  }
+}
+
+/**
+ * ファイル実体をメディアストレージへ取り込む（大容量メディア送信の送信元保存用）。
+ * 全量をメモリへ載せず、一時ファイルへ複写してから原子的に置く。
+ */
+export async function importMediaStorageFile(
+  accountId: string,
+  chatMid: string,
+  messageId: string,
+  sourcePath: string,
+  contentType: string,
+): Promise<void> {
+  try {
+    const path = diskPath(accountId, chatMid, messageId, contentType);
+    await mkdir(dirname(path), { recursive: true });
+    const temp = join(dirname(path), `.import-${process.pid}-${randomUUID()}.tmp`);
+    try {
+      await copyFile(sourcePath, temp);
+      await rename(temp, path);
+    } catch (err) {
+      await unlink(temp).catch(() => undefined);
+      throw err;
+    }
+  } catch (err) {
+    log.warn({ err, messageId }, "media storage file import failed");
   }
 }
 

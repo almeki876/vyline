@@ -16,9 +16,16 @@ test("BFF OpenAPI documents implemented binary upload and restore routes", () =>
     paths["/api/line/{accountId}/vyline/saved-media/{chatMid}/{messageId}/restore"]?.post,
   ).toBeDefined();
 
+  // tqmane PR #96: 人工的な 11MB / base64 上限は無く、バッチは最大64件。
   const batch = (lineOpenApiSpec.components as any).schemas.MediaBatchRequest;
-  expect(batch.properties.items.maxItems).toBe(32);
+  expect(batch.properties.items.maxItems).toBe(64);
   expect(
     (lineOpenApiSpec.components as any).schemas.MediaBatchItem.properties.dataBase64.maxLength,
-  ).toBe(15_000_000);
+  ).toBeUndefined();
+  // ストリーミング・ステージング経路が文書化されている。
+  expect(paths["/api/line/{accountId}/send-media-batch/start"]?.post).toBeDefined();
+  expect(
+    paths["/api/line/{accountId}/send-media-batch/{uploadId}/items/{index}"]?.put,
+  ).toBeDefined();
+  expect(paths["/api/line/{accountId}/send-media-batch/{uploadId}/complete"]?.post).toBeDefined();
 });

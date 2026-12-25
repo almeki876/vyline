@@ -349,6 +349,145 @@ async function requestBlob<T>(method: string, path: string, blob: Blob): Promise
   return parsed;
 }
 
+export interface MediaSendItemInput {
+  body: Blob;
+  mimeType?: string;
+  filename?: string;
+  mediaType?: string;
+  durationMs?: number;
+  preview?: Blob;
+}
+
+export interface MediaSendBatchResult {
+  ok: boolean;
+  count?: number;
+  messageIds?: Array<string | null>;
+  error?: string;
+  deliveryStatus?: string;
+  timedOut?: boolean;
+}
+
+function mediaItemHeaders(item: MediaSendItemInput): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": item.mimeType ?? item.body.type ?? "application/octet-stream",
+  };
+  if (item.filename) headers["X-Vyline-Filename"] = encodeURIComponent(item.filename);
+  if (item.mediaType) headers["X-Vyline-Media-Type"] = item.mediaType;
+  if (item.durationMs != null)
+    headers["X-Vyline-Duration-Ms"] = String(Math.round(item.durationMs));
+  return headers;
+}
+
+async function uploadMediaRaw<T>(
+  method: string,
+  path: string,
+  body: Blob,
+  headers: HeadersInit,
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: { ...authHeaders(), ...headers },
+      body,
+      credentials: "same-origin",
+    });
+  } catch (err) {
+    if (isBackendDown(err)) {
+      throw new Error("Vyline backendに接続できません。起動状態を確認してください。");
+    }
+    throw new Error("Vyline backendへの通信に失敗しました。ネットワーク状態を確認してください。");
+  }
+  const text = await res.text();
+  let parsed: (T & { ok?: boolean; error?: string }) | null = null;
+  try {
+    parsed = text.trim() ? (JSON.parse(text) as T & { ok?: boolean; error?: string }) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok || !parsed || parsed.ok === false) {
+    throw new Error(parsed?.error ?? `メディア送信に失敗しました (HTTP ${res.status})`);
+  }
+  return parsed;
+}
+
+/**
+ * ステージング送信（tqmane PR #96）: start → アイテムを raw body で PUT
+ * （base64 化しないため大容量でもメモリを圧迫しない）→ complete。
+ * complete は NDJSON heartbeat 付きで、最終行が結果。
+ */
+async function sendMediaBatchRequest(
+  accountId: string,
+  chatMid: string,
+  items: MediaSendItemInput[],
+  opts?: { mute?: boolean },
+): Promise<MediaSendBatchResult> {
+  const start = await request<{
+    ok: boolean;
+    uploadId?: string;
+    maxItemBytes?: number | null;
+    error?: string;
+  }>("POST", `/line/${accountId}/send-media-batch/start`, {
+    chatMid,
+    expectedItems: items.length,
+    mute: opts?.mute === true,
+  });
+  if (!start.ok || !start.uploadId) {
+    return { ok: false, error: start.error ?? "メディア送信を開始できませんでした" };
+  }
+  const uploadId = start.uploadId;
+  try {
+    for (const [index, item] of items.entries()) {
+      await uploadMediaRaw(
+        "PUT",
+        `/line/${accountId}/send-media-batch/${encodeURIComponent(uploadId)}/items/${index}`,
+        item.body,
+        mediaItemHeaders(item),
+      );
+      // プレビュー上限 4MiB 超はプレビュー無しで送る（送信自体は止めない）。
+      if (item.preview && item.preview.size > 0 && item.preview.size <= 4 * 1024 * 1024) {
+        await uploadMediaRaw(
+          "PUT",
+          `/line/${accountId}/send-media-batch/${encodeURIComponent(uploadId)}/items/${index}/preview`,
+          item.preview,
+          { "Content-Type": item.preview.type || "image/jpeg" },
+        );
+      }
+    }
+  } catch (err) {
+    // 途中失敗時はステージングを破棄する（complete は呼ばない＝二重送信なし）。
+    await request(
+      "DELETE",
+      `/line/${accountId}/send-media-batch/${encodeURIComponent(uploadId)}`,
+    ).catch(() => undefined);
+    throw err;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(
+      `${BASE}/line/${accountId}/send-media-batch/${encodeURIComponent(uploadId)}/complete`,
+      { method: "POST", headers: authHeaders(), credentials: "same-origin" },
+    );
+  } catch (err) {
+    if (isBackendDown(err)) {
+      throw new Error("Vyline backendに接続できません。起動状態を確認してください。");
+    }
+    throw new Error("Vyline backendへの通信に失敗しました。ネットワーク状態を確認してください。");
+  }
+  const text = await res.text();
+  const lines = text.split("\n").filter((line) => line.trim());
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const parsed = JSON.parse(lines[i]!) as MediaSendBatchResult & { type?: string };
+      if (parsed.type === "result" || typeof parsed.ok === "boolean") return parsed;
+    } catch {
+      // 次の行を試す
+    }
+  }
+  throw new Error(`メディア送信の結果を読み取れませんでした (HTTP ${res.status})`);
+}
+
 // ─── api ──────────────────────────────────────
 
 export const api = {
@@ -841,36 +980,43 @@ export const api = {
         ...opts,
       }),
 
-    sendMedia: (
+    sendMedia: async (
       accountId: string,
       chatMid: string,
-      dataBase64: string,
-      opts?: { mimeType?: string; filename?: string; mediaType?: string },
-    ) =>
-      request<SendResponse>("POST", `/line/${accountId}/send-media`, {
+      body: Blob,
+      opts?: {
+        mimeType?: string;
+        filename?: string;
+        mediaType?: string;
+        durationMs?: number;
+        preview?: Blob;
+        mute?: boolean;
+      },
+    ): Promise<SendResponse> => {
+      const result = await sendMediaBatchRequest(
+        accountId,
         chatMid,
-        dataBase64,
-        ...opts,
-      }),
+        [
+          {
+            body,
+            mimeType: opts?.mimeType,
+            filename: opts?.filename,
+            mediaType: opts?.mediaType,
+            durationMs: opts?.durationMs,
+            preview: opts?.preview,
+          },
+        ],
+        { mute: opts?.mute },
+      );
+      return result as SendResponse;
+    },
 
     sendMediaBatch: (
       accountId: string,
       chatMid: string,
-      items: Array<{
-        dataBase64: string;
-        mimeType?: string;
-        filename?: string;
-        mediaType?: string;
-      }>,
-    ) =>
-      request<{ ok: boolean; count?: number; error?: string }>(
-        "POST",
-        `/line/${accountId}/send-media-batch`,
-        {
-          chatMid,
-          items,
-        },
-      ),
+      items: MediaSendItemInput[],
+      opts?: { mute?: boolean },
+    ) => sendMediaBatchRequest(accountId, chatMid, items, opts),
 
     sendSticker: (
       accountId: string,

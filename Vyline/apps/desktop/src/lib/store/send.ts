@@ -5,6 +5,7 @@
 import type { State, StoreGet, StoreSet } from "./state.js";
 import { api } from "../../api/client.js";
 import { compressImageFile } from "../../utils/compressImage.js";
+import { extractVideoMetadata } from "../../utils/videoMetadata.js";
 import { lineStickerUrl } from "../../utils/lineMedia.js";
 import { parseMentions } from "../../utils/mention.js";
 import { mapMessage } from "../mappers.js";
@@ -752,35 +753,24 @@ export function createSendSlice(
       let uploadStarted = false;
       try {
         const highQuality = get().settings.highQualityImages;
-        const { blob, mime } = highQuality
-          ? { blob: file, mime: file.type || "application/octet-stream" }
-          : await compressImageFile(file);
-        if (blob.size > 11_000_000) {
-          window.alert(
-            blob === file
-              ? "ファイルが大きすぎます（11MB まで）"
-              : "画像が大きすぎます（圧縮後も 11MB 超）",
-          );
-          set((st) => ({ messages: st.messages.filter((m) => m.id !== tempId) }));
-          return;
-        }
-        const buf = await blob.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let binary = "";
-        const chunk = 0x8000;
-        for (let i = 0; i < bytes.length; i += chunk) {
-          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-        }
-        const dataBase64 = btoa(binary);
+        const { blob, mime } =
+          highQuality || isVideo
+            ? { blob: file, mime: file.type || "application/octet-stream" }
+            : await compressImageFile(file);
+        // 人工的なサイズ上限は無い（tqmane PR #96）。動画は尺とプレビューを
+        // 添えて送る（5分超でも尺が正しく表示される）。
+        const videoMeta = isVideo ? await extractVideoMetadata(file, { highQuality }) : {};
         uploadStarted = true;
         const filename =
           !isVideo && mime === "image/jpeg" && blob !== file
             ? `${(file.name || "image").replace(/\.[^.]+$/, "")}.jpg`
             : file.name || (isVideo ? "video.mp4" : "image.jpg");
-        const res = await api.line.sendMedia(accountId!, chatId, dataBase64, {
+        const res = await api.line.sendMedia(accountId!, chatId, blob, {
           mimeType: mime,
           filename,
           mediaType: isVideo ? "video" : "image",
+          durationMs: videoMeta.durationMs,
+          preview: videoMeta.preview,
         });
         if (get().accountId !== accountId) return;
         if (res.ok) {
@@ -842,21 +832,14 @@ export function createSendSlice(
       void (async () => {
         let requestStarted = false;
         try {
-          const buf = await blob.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          let binary = "";
-          const chunk = 0x8000;
-          for (let i = 0; i < bytes.length; i += chunk) {
-            binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-          }
-          const dataBase64 = btoa(binary);
           const mime = blob.type || "audio/webm";
           const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm";
           requestStarted = true;
-          const res = await api.line.sendMedia(accountId!, chatId, dataBase64, {
+          const res = await api.line.sendMedia(accountId!, chatId, blob, {
             mimeType: mime,
             filename: `voice-${seconds}s.${ext}`,
             mediaType: "audio",
+            durationMs: Math.max(1, seconds) * 1000,
           });
           if (get().accountId !== accountId) return;
           if (!res.ok) {

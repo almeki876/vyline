@@ -698,21 +698,28 @@ const routes: Array<[string, Method, OpSpec]> = [
     {
       op: "sendMedia",
       summary: "単体メディア送信",
-      description: "LINE OBS: uploadMediaByE2EE / uploadObjectForService",
+      description:
+        "旧 base64 JSON 経路（互換用）。人工的なサイズ上限は無く、任意上限 " +
+        "VYLINE_MEDIA_SEND_MAX_BYTES のみ。大容量は send-media-batch/start からの" +
+        "ストリーミング・ステージング経路を使う。",
       tags: ["media"],
       params: [acc],
       requestBody: body(["chatMid", "dataBase64"], {
         chatMid: { type: "string" },
         dataBase64: {
           type: "string",
-          maxLength: 15000000,
-          description: "base64文字列は最大15,000,000文字",
+          description: "base64文字列（人工的な上限なし）",
         },
         mimeType: { type: "string" },
         filename: { type: "string" },
         mediaType: { type: "string", enum: ["image", "video", "audio", "file", "gif"] },
+        durationMs: { type: "integer", description: "動画・音声の尺（ms）" },
+        mute: { type: "boolean" },
       }),
-      responses: { "200": okRes() },
+      responses: {
+        "200": okRes(),
+        "413": { description: "空き容量不足または上限超過" },
+      },
     },
   ],
   [
@@ -751,8 +758,82 @@ const routes: Array<[string, Method, OpSpec]> = [
           description: "chatMid/items 不備",
           content: { "application/json": { schema: error } },
         },
-        "413": { description: "ファイル超過", content: { "application/json": { schema: error } } },
+        "413": {
+          description: "空き容量不足または上限超過",
+          content: { "application/json": { schema: error } },
+        },
       },
+    },
+  ],
+
+  [
+    "/api/line/{accountId}/send-media-batch/start",
+    "post",
+    {
+      op: "startMediaBatchUpload",
+      summary: "メディア送信ステージング開始",
+      description:
+        "ストリーミング送信の開始。人工的なファイルサイズ上限は無く、" +
+        "maxItemBytes は任意上限 VYLINE_MEDIA_SEND_MAX_BYTES（未設定なら null）。",
+      tags: ["media"],
+      params: [acc],
+      requestBody: body(["chatMid", "expectedItems"], {
+        chatMid: { type: "string" },
+        expectedItems: { type: "integer", minimum: 1, maximum: 64 },
+        mute: { type: "boolean" },
+      }),
+      responses: {
+        "200": jsonRes("uploadId と maxItemBytes"),
+        "400": { description: "メタデータ不備" },
+        "413": { description: "空き容量不足または上限超過" },
+      },
+    },
+  ],
+  [
+    "/api/line/{accountId}/send-media-batch/{uploadId}/items/{index}",
+    "put",
+    {
+      op: "stageMediaBatchItem",
+      summary: "メディアアイテムのストリーミング受信",
+      description:
+        "raw body をそのまま一時ファイルへ流し込む。メタデータは Content-Type / " +
+        "X-Vyline-Filename / X-Vyline-Media-Type / X-Vyline-Duration-Ms ヘッダー。",
+      tags: ["media"],
+      params: [acc],
+      responses: {
+        "200": jsonRes("disk staging完了"),
+        "400": { description: "index/body不備" },
+        "413": { description: "空き容量不足または上限超過" },
+      },
+    },
+  ],
+  [
+    "/api/line/{accountId}/send-media-batch/{uploadId}/items/{index}/preview",
+    "put",
+    {
+      op: "stageMediaBatchItemPreview",
+      summary: "動画プレビューのストリーミング受信",
+      description: "プレビュー画像（最大4MiB）を raw body で受ける。",
+      tags: ["media"],
+      params: [acc],
+      responses: {
+        "200": jsonRes("preview staging完了"),
+        "413": { description: "空き容量不足または上限超過" },
+      },
+    },
+  ],
+  [
+    "/api/line/{accountId}/send-media-batch/{uploadId}/complete",
+    "post",
+    {
+      op: "completeMediaBatchUpload",
+      summary: "ステージング済みメディアの送信",
+      description:
+        "NDJSON heartbeat（pending 行）の後に最終行で結果を返す。" +
+        "送信タイムアウトは既定10分、サイズ連動で最大2時間。",
+      tags: ["media"],
+      params: [acc],
+      responses: { "200": jsonRes("NDJSON: pending 行 + 結果行") },
     },
   ],
 
@@ -2293,8 +2374,7 @@ export const lineOpenApiSpec = {
         properties: {
           dataBase64: {
             type: "string",
-            maxLength: 15000000,
-            description: "base64 エンコードされたバイナリ（最大15,000,000文字）",
+            description: "base64 エンコードされたバイナリ（人工的な上限なし）",
           },
           mimeType: { type: "string", example: "image/png" },
           filename: { type: "string" },
@@ -2309,7 +2389,7 @@ export const lineOpenApiSpec = {
           items: {
             type: "array",
             minItems: 1,
-            maxItems: 32,
+            maxItems: 64,
             items: { $ref: "#/components/schemas/MediaBatchItem" },
           },
         },

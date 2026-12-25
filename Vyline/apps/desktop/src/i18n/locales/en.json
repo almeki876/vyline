@@ -1007,6 +1007,7 @@
   "更新失敗": "Update failed",
   "有効化しました（ただし Settings の通知マスターが無効のため端末には届きません）": "Enabled (but the notification master switch in Settings is off, so notifications will not reach this device)",
   "画像を高画質で送る": "Send images in high quality",
+  "高画質で送信": "Send in high quality",
   "背景画像をアップロードしました": "Background image uploaded",
   "表示したメディアを端末のキャッシュへ保存します": "Save viewed media to the device cache",
   "通知にメッセージ本文を表示しません": "Do not show message text in notifications",

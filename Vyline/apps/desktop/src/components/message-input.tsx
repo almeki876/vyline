@@ -15,6 +15,7 @@ import { tr as uiText } from "@/i18n";
 import { accountDraftKey, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { compressImageFile } from "@/utils/compressImage";
+import { extractVideoMetadata } from "@/utils/videoMetadata";
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 const StickerEmojiPanel = lazy(async () => ({
   default: (await import("@/components/sticker-emoji-panel")).StickerEmojiPanel,
@@ -108,16 +109,6 @@ function detectMentionTrigger(
   return null;
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
 export function MessageInput({ chatId }: { chatId: string }) {
   const draft = useStore((s) => s.drafts[accountDraftKey(s.accountId, chatId)] ?? "");
   const setDraft = useStore((s) => s.setDraft);
@@ -177,6 +168,10 @@ export function MessageInput({ chatId }: { chatId: string }) {
     }>
   >([]);
   const [sendingMediaBatch, setSendingMediaBatch] = useState(false);
+  // 高画質送信の初期値は設定（既定ON）に従い、送信ごとに切り替えられる。
+  const [highQualityMedia, setHighQualityMedia] = useState(
+    () => useStore.getState().settings.highQualityImages,
+  );
   const [mediaBatchError, setMediaBatchError] = useState<string | null>(null);
   const [agentOpen, setAgentOpen] = useState(false);
 
@@ -364,6 +359,9 @@ export function MessageInput({ chatId }: { chatId: string }) {
       (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
     );
     if (targets.length === 0) return;
+    if (pendingMedia.length === 0) {
+      setHighQualityMedia(useStore.getState().settings.highQualityImages);
+    }
     setPendingMedia((prev) => [
       ...prev,
       ...targets.map((file) => ({
@@ -395,38 +393,36 @@ export function MessageInput({ chatId }: { chatId: string }) {
     setSendingMediaBatch(true);
     setMediaBatchError(null);
     try {
-      const highQuality = useStore.getState().settings.highQualityImages;
+      const highQuality = highQualityMedia;
       const items = await Promise.all(
         pendingMedia.map(async (item) => {
           const prepared =
-            item.kind === "video"
+            item.kind === "video" || highQuality
               ? {
-                  blob: item.file,
+                  blob: item.file as Blob,
                   mime: item.file.type || "application/octet-stream",
                 }
-              : highQuality
-                ? {
-                    blob: item.file,
-                    mime: item.file.type || "application/octet-stream",
-                  }
-                : await compressImageFile(item.file);
-          if (prepared.blob.size > 11_000_000) {
-            throw new Error(
-              prepared.blob === item.file
-                ? `ファイルが大きすぎます: ${item.file.name}`
-                : `画像が大きすぎます（圧縮後も 11MB 超）: ${item.file.name}`,
-            );
-          }
-          const dataBase64 = await blobToBase64(prepared.blob);
+              : await compressImageFile(item.file);
+          // 人工的なサイズ上限は無い（tqmane PR #96）。
+          const filename =
+            item.kind === "image" && prepared.mime === "image/jpeg" && prepared.blob !== item.file
+              ? `${(item.file.name || "image").replace(/\.[^.]+$/, "")}.jpg`
+              : item.file.name || (item.kind === "video" ? "video.mp4" : "image.jpg");
+          const videoMeta =
+            item.kind === "video" ? await extractVideoMetadata(item.file, { highQuality }) : {};
           return {
-            dataBase64,
+            body: prepared.blob,
             mimeType: prepared.mime,
-            filename: item.file.name || (item.kind === "video" ? "video.mp4" : "image.jpg"),
+            filename,
             mediaType: item.kind,
+            durationMs: videoMeta.durationMs,
+            preview: videoMeta.preview,
           };
         }),
       );
-      const res = await api.line.sendMediaBatch(accountId, chatId, items);
+      const res = await api.line.sendMediaBatch(accountId, chatId, items, {
+        mute: muteNext,
+      });
       if (!res.ok) {
         setMediaBatchError(res.error ?? uiText("まとめて送信に失敗しました"));
         return;
@@ -783,7 +779,17 @@ export function MessageInput({ chatId }: { chatId: string }) {
                   </div>
                 ))}
               </div>
-              <div className="mt-2 flex items-center justify-end gap-2">
+              <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                <label className="mr-auto flex cursor-pointer items-center gap-2 text-xs text-[var(--vy-text-dim)] select-none">
+                  <input
+                    type="checkbox"
+                    checked={highQualityMedia}
+                    disabled={sendingMediaBatch}
+                    onChange={(e) => setHighQualityMedia(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--vy-accent)]"
+                  />
+                  <span>{uiText("高画質で送信")}</span>
+                </label>
                 <button
                   type="button"
                   onClick={clearPendingMedia}
