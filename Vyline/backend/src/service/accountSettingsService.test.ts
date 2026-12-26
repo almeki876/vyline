@@ -47,5 +47,64 @@ if (process.env.VYLINE_ACCOUNT_SETTINGS_TEST_CHILD !== "1") {
       expect(saved.displayName).toBe("Alice");
       expect(saved.layout.compact).toBe(true);
     });
+
+    test("UI settings sync round-trips and stale updates do not overwrite (stage 3)", async () => {
+      const mid = "u00000000000000000000000000000001";
+      await settings.saveAccountSettings(mid, {
+        ui: {
+          updatedAt: 2000,
+          theme: { id: "dark", accent: "#000" },
+          settings: { uiLanguage: "en", fontScale: 1.2 },
+        },
+      });
+      let saved = await settings.loadAccountSettings(mid);
+      expect(saved.ui?.updatedAt).toBe(2000);
+      expect(saved.ui?.settings?.uiLanguage).toBe("en");
+
+      // 古い更新では上書きしない。
+      await settings.saveAccountSettings(mid, {
+        ui: { updatedAt: 1000, settings: { uiLanguage: "ja" } },
+      });
+      saved = await settings.loadAccountSettings(mid);
+      expect(saved.ui?.updatedAt).toBe(2000);
+      expect(saved.ui?.settings?.uiLanguage).toBe("en");
+
+      // 新しい更新は採用する。他フィールドの部分マージでUIは消えない。
+      await settings.saveAccountSettings(mid, {
+        ui: { updatedAt: 3000, settings: { uiLanguage: "th" } },
+      });
+      await settings.saveAccountSettings(mid, { displayName: "Bob" });
+      saved = await settings.loadAccountSettings(mid);
+      expect(saved.ui?.updatedAt).toBe(3000);
+      expect(saved.ui?.settings?.uiLanguage).toBe("th");
+      expect(saved.displayName).toBe("Bob");
+    });
+
+    test("invalid UI sync payloads are dropped (fail-closed)", async () => {
+      const mid = "u00000000000000000000000000000002";
+      expect(settings.sanitizeUiSettingsSync(null)).toBeUndefined();
+      expect(settings.sanitizeUiSettingsSync({ settings: {} })).toBeUndefined();
+      expect(
+        settings.sanitizeUiSettingsSync({ updatedAt: -1, settings: { uiLanguage: "en" } }),
+      ).toBeUndefined();
+      expect(
+        settings.sanitizeUiSettingsSync({
+          updatedAt: 10,
+          settings: { blob: "x".repeat(70_000) },
+        }),
+      ).toBeUndefined();
+      const cleaned = settings.sanitizeUiSettingsSync({
+        updatedAt: 10.9,
+        settings: { uiLanguage: "en" },
+        evil: true,
+      });
+      expect(cleaned).toEqual({ updatedAt: 10, settings: { uiLanguage: "en" } });
+
+      await settings.saveAccountSettings(mid, {
+        // @ts-expect-error 不正ペイロードの実行時拒否を確認する
+        ui: { updatedAt: "now", settings: { uiLanguage: "en" } },
+      });
+      expect((await settings.loadAccountSettings(mid)).ui).toBeUndefined();
+    });
   });
 }

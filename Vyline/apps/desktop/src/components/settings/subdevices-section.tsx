@@ -17,6 +17,7 @@ export function SubdevicesSection() {
           {
             id: "demo-tablet",
             accountId: "demo",
+            accountIds: ["demo"],
             name: "デモ iPad",
             platform: "ios",
             createdAt: new Date().toISOString(),

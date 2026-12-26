@@ -137,5 +137,86 @@ if (process.env.VYLINE_SUBDEVICE_STORE_TEST_CHILD !== "1") {
         await rm(file, { recursive: true, force: true });
       }
     });
+
+    test("pairing can grant multiple accounts; re-pairing replaces, never unions", async () => {
+      const installationId = crypto.randomUUID();
+      const pairing = await store.createPairing(["account-1", "account-2", "account-2"]);
+      const completed = await store.completePairing(
+        pairing.token,
+        "Browser",
+        "web",
+        installationId,
+      );
+      expect(completed?.device.accountIds).toEqual(["account-1", "account-2"]);
+      expect(completed?.device.accountId).toBe("account-1");
+      const session = await store.getSubdeviceSession(completed!.sessionToken, installationId);
+      expect(session?.accountIds).toEqual(["account-1", "account-2"]);
+
+      // 1件だけのQRで再ペアリングすると集合はその1件へ置き換わる
+      // (旧集合との和集合になって許可が広がらない)。
+      const narrow = await store.createPairing("account-2");
+      const repaired = await store.completePairing(narrow.token, "Browser", "web", installationId);
+      expect(repaired?.device.accountIds).toEqual(["account-2"]);
+      // 旧セッションは回転して無効になる。
+      expect(await store.isSubdeviceSessionValid(completed!.sessionToken, installationId)).toBe(
+        false,
+      );
+
+      const other = await store.createPairing("account-3");
+      const moved = await store.completePairing(other.token, "Browser", "web", installationId);
+      expect(moved?.device.accountIds).toEqual(["account-3"]);
+    });
+
+    test("legacy accountId records migrate to accountIds on load", async () => {
+      const legacyDir = await mkdtemp(join(tmpdir(), "vyline-subdevice-legacy-"));
+      const previousDataDir = process.env.VYLINE_DATA_DIR;
+      const installationId = crypto.randomUUID();
+      const rawSession = "vys_legacy-session-token";
+      const rawPairing = "vyp_legacy-pairing-token";
+      await writeFile(
+        join(legacyDir, "subdevices.json"),
+        JSON.stringify({
+          devices: [
+            {
+              id: "legacy-device",
+              accountId: "account-legacy",
+              name: "Old browser",
+              platform: "web",
+              createdAt: new Date().toISOString(),
+              lastSeenAt: null,
+              blocked: false,
+              tokenHash: createHash("sha256").update(rawSession).digest("hex"),
+              installationIdHash: createHash("sha256").update(installationId).digest("hex"),
+            },
+          ],
+          pairings: [
+            {
+              id: "legacy-pairing",
+              tokenHash: createHash("sha256").update(rawPairing).digest("hex"),
+              expiresAt: Date.now() + 60_000,
+              accountId: "account-legacy",
+            },
+          ],
+        }),
+      );
+      process.env.VYLINE_DATA_DIR = legacyDir;
+      try {
+        const legacyStore = await import(`./subdeviceStore.ts?legacy=${crypto.randomUUID()}`);
+        const session = await legacyStore.getSubdeviceSession(rawSession, installationId);
+        expect(session?.accountIds).toEqual(["account-legacy"]);
+        expect(session?.accountId).toBe("account-legacy");
+        const completed = await legacyStore.completePairing(
+          rawPairing,
+          "Old browser",
+          "web",
+          installationId,
+        );
+        expect(completed?.device.accountIds).toEqual(["account-legacy"]);
+      } finally {
+        if (previousDataDir == null) Reflect.deleteProperty(process.env, "VYLINE_DATA_DIR");
+        else process.env.VYLINE_DATA_DIR = previousDataDir;
+        await rm(legacyDir, { recursive: true, force: true });
+      }
+    });
   });
 }

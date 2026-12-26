@@ -39,7 +39,7 @@ agentIRouter.use("*", async (c, next) => {
   if (!device) {
     return c.json({ ok: false, error: "subdevice authentication required" }, 401);
   }
-  if (accountIdFromPath(c.req.path) !== device.accountId) {
+  if (!device.accountIds.includes(accountIdFromPath(c.req.path))) {
     return c.json({ ok: false, error: "subdevice account mismatch" }, 403);
   }
   return next();

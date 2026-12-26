@@ -12,7 +12,12 @@ const INSTALLATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 export type Subdevice = {
   id: string;
-  accountId: string;
+  /**
+   * この端末が利用できるアカウント集合 (第2段階: 複数アカウント切替)。
+   * 旧形式の単数 `accountId` は読み込み時にこの配列へ移行する。
+   * 先頭が既定アカウント (互換用 `accountId` として API にも返す)。
+   */
+  accountIds: string[];
   name: string;
   platform: "ios" | "android" | "web" | "unknown";
   createdAt: string;
@@ -23,8 +28,31 @@ export type Subdevice = {
   installationIdHash?: string;
 };
 
-type Pairing = { id: string; tokenHash: string; expiresAt: number; accountId: string };
+type Pairing = { id: string; tokenHash: string; expiresAt: number; accountIds: string[] };
 type State = { devices: Subdevice[]; pairings: Pairing[] };
+
+/** 旧形式 (`accountId` 単数) を含む保存レコードの読み込み用型。 */
+type StoredSubdevice = Omit<Subdevice, "accountIds"> & {
+  accountIds?: unknown;
+  accountId?: unknown;
+};
+type StoredPairing = Omit<Pairing, "accountIds"> & { accountIds?: unknown; accountId?: unknown };
+
+/** アカウント集合を正規化する (文字列のみ・空除去・重複除去・順序維持)。 */
+export function normalizeAccountIds(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return [...new Set(list.filter((v): v is string => typeof v === "string" && v.length > 0))];
+}
+
+function migrateDevice(device: StoredSubdevice): Subdevice {
+  const { accountId: _legacy, ...rest } = device;
+  return { ...rest, accountIds: normalizeAccountIds(device.accountIds ?? device.accountId) };
+}
+
+function migratePairing(pairing: StoredPairing): Pairing {
+  const { accountId: _legacy, ...rest } = pairing;
+  return { ...rest, accountIds: normalizeAccountIds(pairing.accountIds ?? pairing.accountId) };
+}
 
 let cache: State | null = null;
 let loadInflight: Promise<State> | null = null;
@@ -41,11 +69,12 @@ function toSafeDevice({
   installationIdHash: _installationIdHash,
   ...device
 }: Subdevice) {
-  return device;
+  // `accountId` は既定アカウントとして互換維持する (旧クライアント向け)。
+  return { ...device, accountId: device.accountIds[0] ?? "" };
 }
 
 function legacyDeviceKey(device: Subdevice): string {
-  return `${device.accountId}|${device.platform}|${device.name.trim().toLocaleLowerCase("ja-JP")}`;
+  return `${device.accountIds.join(",")}|${device.platform}|${device.name.trim().toLocaleLowerCase("ja-JP")}`;
 }
 
 function mergeDuplicateDevices(devices: Subdevice[]): Subdevice[] {
@@ -68,6 +97,9 @@ function mergeDuplicateDevices(devices: Subdevice[]): Subdevice[] {
         : device;
     const drop = keep === previous ? device : previous;
     keep.blocked ||= drop.blocked;
+    // 同一インストールの重複登録は、どちらの許可も正規に発行されたもの
+    // なので集合を統合する (旧形式でアカウントごとに登録された端末の移行)。
+    keep.accountIds = normalizeAccountIds([...keep.accountIds, ...drop.accountIds]);
     keep.lastSeenAt = keep.lastSeenAt ?? drop.lastSeenAt;
     const index = result.indexOf(previous);
     if (index >= 0) result[index] = keep;
@@ -82,10 +114,14 @@ async function load(): Promise<State> {
     const pending = (async () => {
       if (!existsSync(FILE)) return (cache = { devices: [], pairings: [] });
       try {
-        const loaded = JSON.parse(await readFile(FILE, "utf8")) as State;
-        loaded.devices ??= [];
-        loaded.pairings ??= [];
-        return (cache = loaded);
+        const loaded = JSON.parse(await readFile(FILE, "utf8")) as {
+          devices?: StoredSubdevice[];
+          pairings?: StoredPairing[];
+        };
+        return (cache = {
+          devices: (loaded.devices ?? []).map(migrateDevice),
+          pairings: (loaded.pairings ?? []).map(migratePairing),
+        });
       } catch {
         return (cache = { devices: [], pairings: [] });
       }
@@ -116,7 +152,8 @@ function mutate<T>(work: (draft: State) => { result: T; changed: boolean }): Pro
   return next;
 }
 
-export async function createPairing(accountId: string) {
+export async function createPairing(accountIds: string | string[]) {
+  const normalized = normalizeAccountIds(accountIds);
   return mutate((state) => {
     const now = Date.now();
     state.pairings = state.pairings.filter((p) => p.expiresAt > now);
@@ -126,7 +163,7 @@ export async function createPairing(accountId: string) {
       id: randomBytes(12).toString("hex"),
       tokenHash: hash(raw),
       expiresAt,
-      accountId,
+      accountIds: normalized,
     });
     return { result: { token: raw, expiresAt }, changed: true };
   });
@@ -151,7 +188,7 @@ export async function completePairing(
         (p) => p.tokenHash === hash(raw) && p.expiresAt > Date.now(),
       );
       if (index < 0) return { result: null, changed: false };
-      const accountId = state.pairings[index]!.accountId;
+      const accountIds = state.pairings[index]!.accountIds;
       state.pairings.splice(index, 1);
       const rawSession = token("vys");
       const installationIdHash = hash(installationId);
@@ -160,13 +197,15 @@ export async function completePairing(
         (device) =>
           device.installationIdHash === installationIdHash ||
           (!device.installationIdHash &&
-            device.accountId === accountId &&
+            device.accountIds.some((id) => accountIds.includes(id)) &&
             device.platform === platform &&
             device.name.trim().toLocaleLowerCase("ja-JP") === normalizedName),
       );
       if (existing) {
         if (existing.blocked) return { result: null, changed: true };
-        existing.accountId = accountId;
+        // 再ペアリングでは発行時に指定された集合へ置き換える (旧集合との
+        // 和集合にしない)。これにより再ペアリングで許可が意図せず広がらない。
+        existing.accountIds = [...accountIds];
         existing.name = name.trim().slice(0, 80) || "サブデバイス";
         existing.platform = platform;
         existing.tokenHash = hash(rawSession);
@@ -185,7 +224,7 @@ export async function completePairing(
         blocked: false,
         tokenHash: hash(rawSession),
         installationIdHash,
-        accountId,
+        accountIds: [...accountIds],
       };
       state.devices.push(device);
       return {

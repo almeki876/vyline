@@ -438,14 +438,14 @@ authRouter.post("/switch/:id", async (c) => {
 // LANモードでサブデバイスセッションから一覧を取得する場合は、そのデバイスに
 // 割り当てられたアカウント分だけに絞る (#432)。undefined は絞り込み不要
 // （ローカルリクエスト / LAN無効）、null は対応するデバイスが無い（空で返す）。
-async function subdeviceListScope(c: Context): Promise<string | null | undefined> {
+async function subdeviceListScope(c: Context): Promise<string[] | null | undefined> {
   if (process.env.VYLINE_LAN_ACCESS !== "true") return undefined;
   if (c.req.header("x-vyline-local-request") === "1") return undefined;
   const auth = c.req.header("authorization") ?? "";
   const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!bearer) return null;
   const device = await getSubdeviceSession(bearer, c.req.header("x-vyline-installation-id"));
-  return device?.accountId ?? null;
+  return device?.accountIds ?? null;
 }
 
 authRouter.get("/accounts", async (c) => {
@@ -462,7 +462,7 @@ authRouter.get("/accounts", async (c) => {
       sessions,
     });
   }
-  const own = (id: string) => scope !== null && id === scope;
+  const own = (id: string) => scope?.includes(id) ?? false;
   return c.json({
     ok: true,
     active: active.filter(own),
@@ -489,7 +489,7 @@ authRouter.get("/sessions", async (c) => {
   const active = new Set(listAccounts());
   const scope = await subdeviceListScope(c);
   const sessions = (await listSavedSessions())
-    .filter((s) => scope === undefined || (scope !== null && s.accountId === scope))
+    .filter((s) => scope === undefined || (scope?.includes(s.accountId) ?? false))
     .map((s) => ({
       ...s,
       active: active.has(s.accountId),

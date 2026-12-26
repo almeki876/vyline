@@ -88,10 +88,18 @@ subdeviceRouter.post("/pairing", async (c) => {
   }
 
   const body = await c.req
-    .json<{ accountId?: string; origin?: string }>()
-    .catch((): { accountId?: string; origin?: string } => ({}));
-  if (!body.accountId) return c.json({ ok: false, error: "accountId required" }, 400);
-  const pairing = await createPairing(body.accountId);
+    .json<{ accountId?: string; accountIds?: string[]; origin?: string }>()
+    .catch((): { accountId?: string; accountIds?: string[]; origin?: string } => ({}));
+  // QRペアリングは従来どおり1件選択も、複数アカウント指定もできる。
+  const accountIds = [
+    ...new Set(
+      [...(Array.isArray(body.accountIds) ? body.accountIds : []), body.accountId].filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      ),
+    ),
+  ];
+  if (accountIds.length === 0) return c.json({ ok: false, error: "accountId required" }, 400);
+  const pairing = await createPairing(accountIds);
   const pairingUrl = buildPairingUrl(body.origin, pairing.token);
   return c.json({
     ok: true,
@@ -154,30 +162,47 @@ subdeviceRouter.post("/self-pairing", async (c) => {
     return c.json({ ok: false, error: "valid device installation ID required" }, 400);
   }
   const body = await c.req
-    .json<{ accountId?: string; name?: string; platform?: Subdevice["platform"] }>()
-    .catch((): { accountId?: string; name?: string; platform?: Subdevice["platform"] } => ({}));
+    .json<{
+      accountId?: string;
+      accountIds?: string[];
+      name?: string;
+      platform?: Subdevice["platform"];
+    }>()
+    .catch(
+      (): {
+        accountId?: string;
+        accountIds?: string[];
+        name?: string;
+        platform?: Subdevice["platform"];
+      } => ({}),
+    );
   const accounts = await listSelfPairingAccounts();
   if (accounts.length === 0) {
     return c.json({ ok: false, error: "no logged-in account" }, 409);
   }
-  const accountId = body.accountId ?? (accounts.length === 1 ? accounts[0]!.accountId : undefined);
-  if (!accountId) {
-    // 複数アカウント時は画面で選ばせる。返すのは選択に必要な最小限だけ。
-    return c.json({ ok: false, error: "account selection required", accounts }, 409);
-  }
-  if (!accounts.some((account) => account.accountId === accountId)) {
+  // 第2段階: セルフペアリングではログイン中全アカウントを許可する。
+  // 明示指定がある場合だけ、その部分集合に絞る (指定外・未ログインは403)。
+  const requested = [
+    ...new Set(
+      [...(Array.isArray(body.accountIds) ? body.accountIds : []), body.accountId].filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      ),
+    ),
+  ];
+  const accountIds = requested.length > 0 ? requested : accounts.map((a) => a.accountId);
+  if (!accountIds.every((id) => accounts.some((account) => account.accountId === id))) {
     return c.json({ ok: false, error: "account not logged in" }, 403);
   }
   const platform = ["ios", "android", "web", "unknown"].includes(body.platform ?? "")
     ? body.platform!
     : "unknown";
-  const pairing = await createPairing(accountId);
+  const pairing = await createPairing(accountIds);
   const result = await completePairing(pairing.token, body.name ?? "", platform, deviceId);
   if (!result) {
     return c.json({ ok: false, error: "pairing expired or already used" }, 410);
   }
   log.info(
-    { gateDeviceId: assertion.deviceId, accountId, deviceId: result.device.id },
+    { gateDeviceId: assertion.deviceId, accountIds, deviceId: result.device.id },
     "gate self-pairing completed",
   );
   return c.json({ ok: true, ...result });

@@ -4,6 +4,19 @@ export const HANDOFF_VERSION = 1 as const;
 export type Platform = "desktop" | "web";
 export type LogLevel = "error" | "warn" | "info" | "debug";
 
+/**
+ * UI設定同期サブセット (第3段階、フォーク独自)。
+ * テーマと言語・表示設定だけをアカウント単位でサーバー保存し、
+ * 別ブラウザでも揃うようにする。端末固有の設定 (サイドバー幅・
+ * 下書き・プロキシ等) は含めない。競合は updatedAt の新しい方を採用する。
+ */
+export interface UiSettingsSync {
+  /** 最終更新時刻 (epoch ms)。古い更新では上書きしない。 */
+  updatedAt: number;
+  theme?: Record<string, unknown>;
+  settings?: Record<string, unknown>;
+}
+
 export interface AccountSettings {
   schemaVersion: typeof ACCOUNT_SCHEMA_VERSION;
   setup: { completed: boolean; step: number; completedAt?: string };
@@ -17,6 +30,7 @@ export interface AccountSettings {
   performance: { reducedMotion: boolean; maxCachedMessages: number };
   layout: { initialTab: "home" | "chat" | "settings"; compact: boolean };
   auth: { tokenRefreshLeadSeconds: number };
+  ui?: UiSettingsSync | undefined;
   tosAcceptedAt?: string;
 }
 
