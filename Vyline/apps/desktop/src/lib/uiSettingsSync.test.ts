@@ -58,3 +58,65 @@ describe("UI settings sync subset (stage 3)", () => {
     expect(shouldApplyRemoteUiSync(0, null)).toBe(false);
   });
 });
+
+describe("attachUiSettingsSync remote apply", () => {
+  test("applies a synced language immediately, not only to the store", async () => {
+    const { attachUiSettingsSync } = await import("./uiSettingsSync.js");
+    const mid = "u00000000000000000000000000000001";
+    let state = {
+      accountId: "audit-dummy-a",
+      demoMode: false,
+      theme: {} as never,
+      settings: createDefaultSettings(),
+      self: { mid },
+    };
+    type Listener = (s: typeof state, p: typeof state) => void;
+    let listener: Listener | null = null;
+    const appliedLanguages: string[] = [];
+    const detach = attachUiSettingsSync(
+      {
+        getState: () => state,
+        setState: (partial) => {
+          state = { ...state, ...partial };
+        },
+        subscribe: (fn) => {
+          listener = fn as Listener;
+          return () => undefined;
+        },
+      },
+      {
+        fetchAccountSettings: async () => ({
+          ok: true,
+          settings: {
+            ui: {
+              updatedAt: Date.now() + 60_000,
+              settings: { uiLanguage: "en", compactDensity: true, fontScale: 1.25 },
+            },
+          },
+        }),
+        applyLanguage: async (language) => {
+          appliedLanguages.push(language);
+        },
+      },
+    );
+    try {
+      (listener as Listener | null)?.(state, state);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(state.settings.uiLanguage).toBe("en");
+      expect(state.settings.compactDensity).toBe(true);
+      expect(state.settings.fontScale).toBe(1.25);
+      // Regression: store-only apply left the UI in the old language until reload.
+      expect(appliedLanguages).toEqual(["en"]);
+    } finally {
+      detach();
+    }
+  });
+
+  test("drops an unsupported synced language", () => {
+    const remote = sanitizeRemoteUiSync({
+      updatedAt: 1234,
+      settings: { uiLanguage: "xx-invalid", compactDensity: true },
+    });
+    expect(remote?.settings).toEqual({ compactDensity: true });
+  });
+});

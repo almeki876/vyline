@@ -1200,5 +1200,7 @@
   "almeki876": "almeki876",
   "入口の認証を通った端末は、QRコードなしで接続できます。": "Thiết bị đã qua xác thực cổng vào có thể kết nối mà không cần mã QR.",
   "アカウントを選んでください": "Chọn tài khoản",
-  "接続できませんでした。入口から開き直してください。": "Không thể kết nối. Hãy mở lại từ cổng vào."
+  "接続できませんでした。入口から開き直してください。": "Không thể kết nối. Hãy mở lại từ cổng vào.",
+  "別のブラウザで変更した表示言語が、再読み込みしなくても同期で即時に反映されるようになりました（未対応の言語コードは同期で受け付けません）": "Ngôn ngữ hiển thị đã thay đổi trong trình duyệt khác giờ được áp dụng ngay qua đồng bộ, không cần tải lại (mã ngôn ngữ không được hỗ trợ sẽ bị từ chối khi đồng bộ).",
+  "セルフペアリング／QRペアリングで接続した直後に「未ログイン」・空のトーク一覧になる問題を修正しました（再読み込みなしでアカウントが表示されます）": "Đã sửa trạng thái \"chưa đăng nhập\" và danh sách trò chuyện trống ngay sau khi kết nối bằng tự ghép nối / ghép nối QR (tài khoản giờ hiển thị mà không cần tải lại)."
 }

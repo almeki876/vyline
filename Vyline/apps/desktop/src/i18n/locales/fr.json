@@ -1200,5 +1200,7 @@
   "almeki876": "almeki876",
   "入口の認証を通った端末は、QRコードなしで接続できます。": "Les appareils ayant passé l'authentification d'entrée peuvent se connecter sans code QR.",
   "アカウントを選んでください": "Choisissez un compte",
-  "接続できませんでした。入口から開き直してください。": "Connexion impossible. Rouvrez depuis l'entrée."
+  "接続できませんでした。入口から開き直してください。": "Connexion impossible. Rouvrez depuis l'entrée.",
+  "別のブラウザで変更した表示言語が、再読み込みしなくても同期で即時に反映されるようになりました（未対応の言語コードは同期で受け付けません）": "La langue d'affichage modifiée dans un autre navigateur s'applique désormais immédiatement via la synchronisation, sans rechargement (les codes de langue non pris en charge sont rejetés lors de la synchronisation).",
+  "セルフペアリング／QRペアリングで接続した直後に「未ログイン」・空のトーク一覧になる問題を修正しました（再読み込みなしでアカウントが表示されます）": "Correction de l'état « non connecté » et de la liste de discussions vide juste après la connexion par auto-appairage / appairage QR (les comptes apparaissent désormais sans rechargement)."
 }
