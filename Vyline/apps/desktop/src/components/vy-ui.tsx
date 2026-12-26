@@ -1,5 +1,6 @@
 import { tr as uiText } from "@/i18n";
 import {
+  useEffect,
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
@@ -7,6 +8,7 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { lineAvatarUrl } from "@/utils/lineMedia";
+import { mirrorSubdeviceSessionCookies } from "@/api/client";
 
 type ButtonVariant = "primary" | "secondary" | "ghost";
 type ControlSize = "sm" | "md" | "lg";
@@ -129,14 +131,35 @@ export function Avatar({
   icon?: React.ReactNode;
 }) {
   const [broken, setBroken] = useState(false);
+  const [retried, setRetried] = useState(false);
+  // URL が変わったら失敗状態を引き継がない (同期後に画像が届く場合)。
+  useEffect(() => {
+    setBroken(false);
+    setRetried(false);
+  }, [imageUrl]);
   const showImg = imageUrl && !broken;
+  const avatarSrc = showImg ? lineAvatarUrl(imageUrl!) : undefined;
+  const src = avatarSrc
+    ? retried
+      ? `${avatarSrc}${avatarSrc.includes("?") ? "&" : "?"}vy-retry=1`
+      : avatarSrc
+    : undefined;
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       {showImg ? (
         <img
-          src={lineAvatarUrl(imageUrl!)}
+          src={src}
           alt={uiText("")}
-          onError={() => setBroken(true)}
+          onError={() => {
+            // 認証 Cookie の複写が間に合わなかった場合に備え、
+            // 複写し直して1回だけ再試行する。
+            if (!retried) {
+              mirrorSubdeviceSessionCookies();
+              setRetried(true);
+            } else {
+              setBroken(true);
+            }
+          }}
           className={cn(
             "h-full w-full rounded-full object-cover",
             ring && "ring-2 ring-[var(--vy-accent)] ring-offset-2 ring-offset-[var(--vy-surface)]",

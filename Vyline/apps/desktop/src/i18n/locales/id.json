@@ -1197,5 +1197,8 @@
   "映像の送信を停止しました。音声通話は継続します": "Pengiriman video dihentikan. Panggilan suara berlanjut.",
   "カメラの使用が許可されていません": "Penggunaan kamera tidak diizinkan",
   "カメラを開始できませんでした": "Tidak dapat memulai kamera",
-  "almeki876": "almeki876"
+  "almeki876": "almeki876",
+  "入口の認証を通った端末は、QRコードなしで接続できます。": "Perangkat yang lolos autentikasi pintu masuk dapat terhubung tanpa kode QR.",
+  "アカウントを選んでください": "Pilih akun",
+  "接続できませんでした。入口から開き直してください。": "Tidak dapat terhubung. Buka kembali dari pintu masuk."
 }

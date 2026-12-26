@@ -30,7 +30,11 @@ import { ensureCdnCacheDir } from "./storage/cdnAssetCache.js";
 import { ensureMediaStorageDir } from "./storage/mediaStorage.js";
 import { subdeviceRouter } from "./api/subdevices.js";
 import { tailscaleApi } from "./api/tailscale.js";
-import { isPublicPairingRequest, authorizeSubdeviceRoute } from "./security/policies.js";
+import {
+  isGateSelfPairingRequest,
+  isPublicPairingRequest,
+  authorizeSubdeviceRoute,
+} from "./security/policies.js";
 import { isSubdeviceAuthRequest, scopedAccount } from "./security/requestScope.js";
 import { getSubdeviceSession } from "./storage/subdeviceStore.js";
 import {
@@ -218,6 +222,9 @@ app.use("/api/tailscale/*", requireLocalOnLan);
 app.use("/api/*", async (c, next) => {
   if (!LAN_ACCESS || c.req.header("x-vyline-local-request") === "1") return next();
   if (isPublicPairingRequest(c.req.path, c.req.method)) return next();
+  // セルフペアリングは証明検証をルーター側で行うため、ここでは通すだけ。
+  // 証明なし・改ざんはルーターが 403 を返す (危険操作は開けない)。
+  if (isGateSelfPairingRequest(c.req.path, c.req.method)) return next();
   if (/^\/api\/debug(?:\/|$)/.test(c.req.path)) return requireLocalOnLan(c, next);
   if (/^\/api\/auth(?:\/|$)/.test(c.req.path)) {
     if (!isSubdeviceAuthRequest(c.req.path, c.req.method)) return requireLocalOnLan(c, next);
@@ -434,8 +441,19 @@ if (existsSync(STATIC_DIR)) {
     const path = c.req.path || "/";
     const res = await serveStaticFile(path);
     if (res) return res;
+    // API 経路の未知パス（末尾スラッシュ違い等）を SPA の HTML 200 で
+    // 隠さない。JSON を期待する呼び出し側が原因不明の失敗になるため、
+    // ここでは 404 JSON を返す。
+    const isApiPath =
+      path === "/api" ||
+      path.startsWith("/api/") ||
+      path === "/v1" ||
+      path.startsWith("/v1/") ||
+      path === "/mcp" ||
+      path.startsWith("/mcp/") ||
+      path.startsWith("/line/");
     // SPA フォールバック（拡張子なし・既知ルートは index.html）
-    if (!/\.[a-z0-9]+$/i.test(path) || SPA_PATHS.has(path)) {
+    if (!isApiPath && (!/\.[a-z0-9]+$/i.test(path) || SPA_PATHS.has(path))) {
       const idx = await serveStaticFile("/index.html");
       if (idx) return idx;
     }
@@ -596,7 +614,10 @@ export default {
         return new Response("invalid call media", { status: 400 });
       }
       const media = mediaParam === "video" ? "video" : "audio";
-      const ok = server.upgrade(request, { data: { accountId, sessionId, media } });
+      // Bun の server.upgrade は元の Request でしか成功しない。
+      // ヘッダー差し替え用に複製した request を渡すと常に false になり、
+      // 通話 WebSocket（音声・映像とも）が 500 で接続できない。
+      const ok = server.upgrade(req, { data: { accountId, sessionId, media } });
       if (ok) return undefined as unknown as Response;
       return new Response("WebSocket upgrade failed", { status: 500 });
     }

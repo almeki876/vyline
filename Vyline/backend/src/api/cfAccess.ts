@@ -63,22 +63,35 @@ function base64UrlDecode(segment: string): Buffer {
   return Buffer.from(segment.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
 
-async function verifyAccessJwt(token: string, config: CfAccessConfig): Promise<boolean> {
+export interface CfAccessPayload {
+  aud?: string | string[];
+  email?: string;
+  sub?: string;
+  exp?: number;
+  iat?: number;
+  iss?: string;
+  nonce?: string;
+}
+
+async function verifyAccessJwt(
+  token: string,
+  config: CfAccessConfig,
+): Promise<CfAccessPayload | null> {
   const parts = token.split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   const [headerSeg, payloadSeg, signatureSeg] = parts as [string, string, string];
   let header: { alg?: string; kid?: string };
-  let payload: { aud?: string | string[]; exp?: number; iss?: string };
+  let payload: CfAccessPayload;
   try {
     header = JSON.parse(base64UrlDecode(headerSeg).toString("utf8")) as typeof header;
     payload = JSON.parse(base64UrlDecode(payloadSeg).toString("utf8")) as typeof payload;
   } catch {
-    return false;
+    return null;
   }
-  if (header.alg !== "RS256" || !header.kid) return false;
-  if (payload.iss !== config.teamDomain) return false;
+  if (header.alg !== "RS256" || !header.kid) return null;
+  if (payload.iss !== config.teamDomain) return null;
   const audiences = Array.isArray(payload.aud) ? payload.aud : payload.aud ? [payload.aud] : [];
-  if (!audiences.includes(config.audience)) return false;
+  if (!audiences.includes(config.audience)) return null;
 
   let keys = await fetchJwks(config.teamDomain, false);
   let jwk = keys.find((k) => k.kid === header.kid);
@@ -87,15 +100,32 @@ async function verifyAccessJwt(token: string, config: CfAccessConfig): Promise<b
     keys = await fetchJwks(config.teamDomain, true);
     jwk = keys.find((k) => k.kid === header.kid);
   }
-  if (!jwk) return false;
+  if (!jwk) return null;
   const publicKey = createPublicKey({ key: jwk, format: "jwk" });
   const signingInput = Buffer.from(`${headerSeg}.${payloadSeg}`, "utf8");
   if (!cryptoVerify("RSA-SHA256", signingInput, publicKey, base64UrlDecode(signatureSeg))) {
-    return false;
+    return null;
   }
   // 有効期限は最後に照合する。JWKS の取得に時間がかかっても、取得中に
   // 期限切れになったトークンを受理しないため。
-  return typeof payload.exp === "number" && payload.exp * 1000 > Date.now();
+  return typeof payload.exp === "number" && payload.exp * 1000 > Date.now() ? payload : null;
+}
+
+/**
+ * Access JWT を検証してペイロードを返す (セルフペアリング用)。
+ * VYLINE_CF_ACCESS_* 未設定・設定不備・検証失敗はすべて null。
+ * 全リクエストへの強制 (checkCfAccess) とは別に、証明として使う。
+ */
+export async function verifyCfAccessAssertion(
+  token: string | undefined,
+): Promise<CfAccessPayload | null> {
+  const current = loadState();
+  if (current.kind !== "enabled" || !token) return null;
+  try {
+    return await verifyAccessJwt(token, current.config);
+  } catch {
+    return null;
+  }
 }
 
 function rejection(status: number, error: string): Response {
@@ -115,8 +145,8 @@ export async function checkCfAccess(req: Request): Promise<Response | null> {
   const token = req.headers.get("cf-access-jwt-assertion");
   if (!token) return rejection(401, "cloudflare access verification failed");
   try {
-    const ok = await verifyAccessJwt(token, state.config);
-    return ok ? null : rejection(401, "cloudflare access verification failed");
+    const payload = await verifyAccessJwt(token, state.config);
+    return payload ? null : rejection(401, "cloudflare access verification failed");
   } catch {
     return rejection(401, "cloudflare access verification failed");
   }

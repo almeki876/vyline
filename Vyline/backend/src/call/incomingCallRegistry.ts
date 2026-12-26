@@ -4,6 +4,19 @@ type CallRoute = Awaited<ReturnType<VylineClient["call"]["acquireRoute"]>>;
 
 export type IncomingCallKind = "audio" | "video";
 
+/**
+ * 着信が見つからない・終了済み・応答条件を満たさない場合のエラー。
+ * 素の Error だと BFF が 500 "internal server error" に潰してしまい、
+ * 利用者に原因（すでに終了した着信等）が伝わらない。
+ */
+export class IncomingCallUnavailableError extends Error {
+  readonly code = "INCOMING_CALL_UNAVAILABLE";
+  constructor(message: string) {
+    super(message);
+    this.name = "IncomingCallUnavailableError";
+  }
+}
+
 export interface IncomingCallInfo {
   callMid: string;
   chatMid: string;

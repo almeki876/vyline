@@ -91,6 +91,15 @@ export function isPublicPairingRequest(path: string, method: string): boolean {
   return method === "POST" && /^\/auth\/subdevices\/pairing\/[^/]+\/complete$/.test(localPath);
 }
 
+/**
+ * 入口 Worker ゲートの署名付き証明で開けるセルフペアリング経路。
+ * ここを通すのはミドルウェアの入口だけで、実際の認可 (証明検証) は
+ * subdevices ルーター側で行う。証明が無ければルーターが 403 を返す。
+ */
+export function isGateSelfPairingRequest(path: string, method: string): boolean {
+  return method === "POST" && /^\/auth\/subdevices\/self-pairing$/.test(withoutApiPrefix(path));
+}
+
 export function isSubdeviceHeartbeatPath(path: string, method: string): boolean {
   return method === "POST" && /^\/auth\/subdevices\/heartbeat$/.test(withoutApiPrefix(path));
 }

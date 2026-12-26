@@ -1197,5 +1197,8 @@
   "映像の送信を停止しました。音声通話は継続します": "Đã dừng gửi video. Cuộc gọi thoại vẫn tiếp tục.",
   "カメラの使用が許可されていません": "Không được phép sử dụng camera",
   "カメラを開始できませんでした": "Không thể khởi động camera",
-  "almeki876": "almeki876"
+  "almeki876": "almeki876",
+  "入口の認証を通った端末は、QRコードなしで接続できます。": "Thiết bị đã qua xác thực cổng vào có thể kết nối mà không cần mã QR.",
+  "アカウントを選んでください": "Chọn tài khoản",
+  "接続できませんでした。入口から開き直してください。": "Không thể kết nối. Hãy mở lại từ cổng vào."
 }
