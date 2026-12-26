@@ -184,13 +184,19 @@ async function requireLanSubdevice(c: Context, next: () => Promise<void>) {
     return c.json({ ok: false, error: "subdevice authentication required" }, 401);
   }
   const scope = scopedAccount(c.req.path);
-  if (scope?.kind === "accountId" && scope.value !== device.accountId) {
+  if (scope?.kind === "accountId" && !device.accountIds.includes(scope.value)) {
     return c.json({ ok: false, error: "subdevice account mismatch" }, 403);
   }
   if (scope?.kind === "mid") {
-    const clientMid = String(getClient(device.accountId)?.base.profile?.mid ?? "");
-    const ownMid = clientMid || (/^u[0-9a-f]{32}$/i.test(device.accountId) ? device.accountId : "");
-    if (!ownMid || scope.value !== ownMid) {
+    // 許可アカウント集合のいずれかの MID であればよい (第2段階)。
+    const ownMids = new Set(
+      device.accountIds.flatMap((accountId) => {
+        const clientMid = String(getClient(accountId)?.base.profile?.mid ?? "");
+        const ownMid = clientMid || (/^u[0-9a-f]{32}$/i.test(accountId) ? accountId : "");
+        return ownMid ? [ownMid] : [];
+      }),
+    );
+    if (!ownMids.has(scope.value)) {
       return c.json({ ok: false, error: "subdevice account mismatch" }, 403);
     }
   }
@@ -199,7 +205,7 @@ async function requireLanSubdevice(c: Context, next: () => Promise<void>) {
   // local-only、diagnostics/handoff/settings の mid-scope、/v1 独自 Bearer）に任せる。
   // /api/cdn はサブデバイス側のメディア表示が使うため、ここでは弾かない。
   if (/^\/(?:api\/)?(?:auth|line)(?:\/|$)/.test(c.req.path)) {
-    const verdict = authorizeSubdeviceRoute(c.req.path, c.req.method, device.accountId);
+    const verdict = authorizeSubdeviceRoute(c.req.path, c.req.method, device.accountIds);
     if (verdict === "unauthorized") {
       return c.json({ ok: false, error: "subdevice authentication required" }, 401);
     }
@@ -582,7 +588,7 @@ export default {
           request.headers.get("x-vyline-installation-id") ?? undefined,
         );
         if (device) {
-          if (device.accountId !== accountId) {
+          if (!device.accountIds.includes(accountId)) {
             return new Response("subdevice account mismatch", { status: 403 });
           }
         } else {

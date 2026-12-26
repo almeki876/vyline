@@ -33,6 +33,7 @@ import { createRefreshSlice } from "./store/refresh.js";
 import { createIncomingSlice } from "./store/incoming.js";
 import { createPollingSlice } from "./store/polling.js";
 import { sessionOpenedChats } from "./store/runtime.js";
+import { attachUiSettingsSync } from "./uiSettingsSync.js";
 import { PRODUCT_VERSION } from "./productVersion.js";
 
 export type {
@@ -146,6 +147,11 @@ export const useStore = create<State>()(
     },
   ),
 );
+
+// UI設定同期 (テーマ・言語・表示設定をアカウント単位でサーバー保存)
+if (typeof window !== "undefined") {
+  attachUiSettingsSync(useStore);
+}
 
 // ブラウザの戻る/進むでチャット履歴をたどる
 if (

@@ -132,17 +132,21 @@ if (process.env.VYLINE_GATE_SELF_PAIRING_TEST_CHILD !== "1") {
       expect((await selfPairingRequest({ "x-vyline-gate-assertion": token })).status).toBe(403);
     });
 
-    test("multiple accounts require an explicit, logged-in choice", async () => {
+    test("multiple accounts are all granted; explicit subset narrows, unknown is 403", async () => {
       setSelfPairingAccountProviderForTest(async () => [
         { accountId: "account-1", displayName: "一郎" },
         { accountId: "account-2", displayName: "二郎" },
       ]);
-      const choice = await selfPairingRequest({
+      // 第2段階: 指定なしならログイン中全アカウントで切替できる。
+      const all = await selfPairingRequest({
         "x-vyline-gate-assertion": await assertion(),
       });
-      expect(choice.status).toBe(409);
-      const choiceBody = (await choice.json()) as { accounts?: unknown[] };
-      expect(choiceBody.accounts).toHaveLength(2);
+      expect(all.status).toBe(200);
+      const allBody = (await all.json()) as {
+        device?: { accountId: string; accountIds: string[] };
+      };
+      expect(allBody.device?.accountIds).toEqual(["account-1", "account-2"]);
+      expect(allBody.device?.accountId).toBe("account-1");
 
       const unknown = await selfPairingRequest(
         { "x-vyline-gate-assertion": await assertion() },
@@ -150,11 +154,19 @@ if (process.env.VYLINE_GATE_SELF_PAIRING_TEST_CHILD !== "1") {
       );
       expect(unknown.status).toBe(403);
 
+      const unknownInSet = await selfPairingRequest(
+        { "x-vyline-gate-assertion": await assertion() },
+        { accountIds: ["account-1", "account-unknown"] },
+      );
+      expect(unknownInSet.status).toBe(403);
+
       const chosen = await selfPairingRequest(
         { "x-vyline-gate-assertion": await assertion() },
         { accountId: "account-2" },
       );
       expect(chosen.status).toBe(200);
+      const chosenBody = (await chosen.json()) as { device?: { accountIds: string[] } };
+      expect(chosenBody.device?.accountIds).toEqual(["account-2"]);
     });
 
     test("Cloudflare Access JWT alone self-pairs; wrong audience is rejected", async () => {

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AccountSettings, LogLevel } from "@vyline/types";
+import type { AccountSettings, LogLevel, UiSettingsSync } from "@vyline/types";
 import { safePathComponent, writeJsonAtomic } from "../storage/safeFile.js";
 import { getDataDir } from "../storage/dataDir.js";
 
@@ -42,6 +42,30 @@ function pathFor(mid: string): string {
   return join(getDataDir(), "accounts", safePathComponent(mid), "settings.json");
 }
 
+const UI_SYNC_MAX_BYTES = 64 * 1024;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * UI同期サブセットの検証。不正・過大なものは捨てる (fail-closed)。
+ * 許可するのは updatedAt / theme / settings だけで、未知キーは落とす。
+ */
+export function sanitizeUiSettingsSync(value: unknown): UiSettingsSync | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const updatedAt = value.updatedAt;
+  if (typeof updatedAt !== "number" || !Number.isFinite(updatedAt) || updatedAt <= 0) {
+    return undefined;
+  }
+  const ui: UiSettingsSync = { updatedAt: Math.floor(updatedAt) };
+  if (isPlainObject(value.theme)) ui.theme = value.theme;
+  if (isPlainObject(value.settings)) ui.settings = value.settings;
+  if (!ui.theme && !ui.settings) return undefined;
+  if (JSON.stringify(ui).length > UI_SYNC_MAX_BYTES) return undefined;
+  return ui;
+}
+
 function migrate(value: Partial<AccountSettings>): AccountSettings {
   const base = defaultAccountSettings();
   return {
@@ -58,6 +82,7 @@ function migrate(value: Partial<AccountSettings>): AccountSettings {
     performance: { ...base.performance, ...(value.performance ?? {}) },
     layout: { ...base.layout, ...(value.layout ?? {}) },
     auth: { ...base.auth, ...(value.auth ?? {}) },
+    ui: sanitizeUiSettingsSync(value.ui),
   };
 }
 
@@ -75,7 +100,14 @@ async function saveAccountSettingsUnlocked(
   mid: string,
   patch: Partial<AccountSettings>,
 ): Promise<AccountSettings> {
-  const next = migrate({ ...(await loadAccountSettings(mid)), ...patch });
+  const current = await loadAccountSettings(mid);
+  const next = migrate({ ...current, ...patch });
+  // UI同期の競合解決: 最終更新時刻が古い (または不正な) 更新では
+  // 既存のUI設定を上書きしない。他フィールドの部分マージは従来どおり。
+  const incomingUi = sanitizeUiSettingsSync(patch.ui);
+  if (!incomingUi || (current.ui && incomingUi.updatedAt <= current.ui.updatedAt)) {
+    next.ui = current.ui;
+  }
   await writeJsonAtomic(pathFor(mid), next);
   return next;
 }

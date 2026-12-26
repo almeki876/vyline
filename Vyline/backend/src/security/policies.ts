@@ -121,9 +121,15 @@ export function subdeviceAccountIdFromPath(path: string): string | null {
 export function authorizeSubdeviceRoute(
   path: string,
   method: string,
-  deviceAccountId: string | null,
+  deviceAccountIds: string | string[] | null,
 ): "allow" | "unauthorized" | "forbidden" {
-  if (!deviceAccountId) return "unauthorized";
+  const allowed =
+    deviceAccountIds === null
+      ? []
+      : Array.isArray(deviceAccountIds)
+        ? deviceAccountIds
+        : [deviceAccountIds];
+  if (allowed.length === 0) return "unauthorized";
   const localPath = withoutApiPrefix(path);
   // #432: ペアリング直後の画面初期化で必要な一覧だけはサブデバイスにも開く。
   // 返す中身は auth ルーター側でそのデバイスのアカウント分に絞る。
@@ -131,7 +137,7 @@ export function authorizeSubdeviceRoute(
   if (isSubdeviceManagementPath(path) && !isSubdeviceHeartbeatPath(path, method))
     return "forbidden";
   const accountId = subdeviceAccountIdFromPath(path);
-  if (accountId !== null) return accountId === deviceAccountId ? "allow" : "forbidden";
+  if (accountId !== null) return allowed.includes(accountId) ? "allow" : "forbidden";
   return isSubdeviceHeartbeatPath(path, method) ? "allow" : "forbidden";
 }
 

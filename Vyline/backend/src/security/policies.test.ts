@@ -108,6 +108,28 @@ test("LAN subdevice access allows the #432 pairing-init lists but no auth mutati
   expect(authorizeSubdeviceRoute("/api/auth/subdevices/heartbeat", "POST", "a")).toBe("allow");
 });
 
+test("multi-account subdevice is limited to its account set (stage 2)", () => {
+  const allowed = ["account-1", "account-2"];
+  expect(authorizeSubdeviceRoute("/api/line/account-1/chats", "GET", allowed)).toBe("allow");
+  expect(authorizeSubdeviceRoute("/api/line/account-2/call/ws-ticket", "POST", allowed)).toBe(
+    "allow",
+  );
+  expect(authorizeSubdeviceRoute("/api/line/account-3/chats", "GET", allowed)).toBe("forbidden");
+  expect(authorizeSubdeviceRoute("/api/line/account-3/call/ws-ticket", "POST", allowed)).toBe(
+    "forbidden",
+  );
+  // 管理操作は集合が広がっても開かない。
+  expect(authorizeSubdeviceRoute("/api/auth/subdevices", "GET", allowed)).toBe("forbidden");
+  expect(authorizeSubdeviceRoute("/api/auth/subdevices/pairing", "POST", allowed)).toBe(
+    "forbidden",
+  );
+  expect(authorizeSubdeviceRoute("/api/auth/subdevices/x/block", "POST", allowed)).toBe(
+    "forbidden",
+  );
+  expect(authorizeSubdeviceRoute("/api/auth/accounts", "GET", allowed)).toBe("allow");
+  expect(authorizeSubdeviceRoute("/api/line/account-1/chats", "GET", [])).toBe("unauthorized");
+});
+
 test("admin secrets are compared by bytes without early content mismatch", () => {
   expect(secretsEqual("secret", "secret")).toBe(true);
   expect(secretsEqual("secret", "secreT")).toBe(false);

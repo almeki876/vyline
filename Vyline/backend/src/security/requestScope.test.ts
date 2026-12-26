@@ -34,6 +34,15 @@ test("scopedAccount extracts mids from settings/handoff/diagnostics paths", () =
   expect(scopedAccount("/api/diagnostics/u123/logs")).toEqual({ kind: "mid", value: "u123" });
 });
 
+test("scopedAccount extracts account ids from push and call paths (stage 2 set check)", () => {
+  expect(scopedAccount("/api/push/acc1/subscribe")).toEqual({ kind: "accountId", value: "acc1" });
+  expect(scopedAccount("/api/line/acc2/call/ws-ticket")).toEqual({
+    kind: "accountId",
+    value: "acc2",
+  });
+  expect(scopedAccount("/api/settings/accounts/uabc")).toEqual({ kind: "mid", value: "uabc" });
+});
+
 test("scopedAccount returns null outside scoped routes and decodes values", () => {
   expect(scopedAccount("/api/auth/accounts")).toBeNull();
   expect(scopedAccount("/api/line/%E3%81%82/chats")).toEqual({ kind: "accountId", value: "あ" });

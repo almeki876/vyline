@@ -521,6 +521,7 @@ export const api = {
         devices?: Array<{
           id: string;
           accountId: string;
+          accountIds: string[];
           name: string;
           platform: "ios" | "android" | "web" | "unknown";
           createdAt: string;
@@ -543,7 +544,7 @@ export const api = {
       request<{
         ok: boolean;
         sessionToken?: string;
-        device?: { accountId: string };
+        device?: { accountId: string; accountIds: string[] };
         error?: string;
       }>("POST", `/auth/subdevices/pairing/${encodeURIComponent(token)}/complete`, {
         name,
@@ -559,12 +560,11 @@ export const api = {
       request<{
         ok: boolean;
         sessionToken?: string;
-        device?: { accountId: string };
-        accounts?: Array<{ accountId: string; displayName?: string }>;
+        device?: { accountId: string; accountIds: string[] };
         error?: string;
       }>("POST", "/auth/subdevices/self-pairing", { name, platform, accountId }),
     heartbeat: (sessionToken: string) =>
-      request<{ ok: boolean; device?: { accountId: string } }>(
+      request<{ ok: boolean; device?: { accountId: string; accountIds: string[] } }>(
         "POST",
         "/auth/subdevices/heartbeat",
         undefined,
