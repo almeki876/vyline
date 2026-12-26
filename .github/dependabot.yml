@@ -1,30 +1,31 @@
 version: 2
 updates:
-  # GitHub Actions のバージョン更新（サプライチェーン対策）
+  # Bun workspaces: root package.json + bun.lock cover backend/desktop.
+  # Security updates are raised separately by GitHub and take priority;
+  # vulnerability alerts + automated security fixes are enabled.
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    labels: ["dependencies"]
+    groups:
+      patch-minor:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-      time: "04:00"
+      time: "04:30"
       timezone: "Asia/Tokyo"
+    open-pull-requests-limit: 3
     commit-message:
-      prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-
-  # Dockerfile のベースイメージ更新
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "04:00"
-      timezone: "Asia/Tokyo"
-    commit-message:
-      prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-
-  # npm 依存は bun.lock が正のため Dependabot では扱わず、
-  # dependency-update.yml（bun update の週次 PR）で更新する。
+      prefix: "deps(actions)"
+    labels: ["dependencies", "ci"]
