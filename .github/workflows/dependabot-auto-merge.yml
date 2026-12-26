@@ -1,10 +1,20 @@
 name: dependabot-auto-merge
 
 # Auto-apply dependency updates only after the full CI workflow has
-# passed on the Dependabot PR. Major updates are never auto-merged:
-# they stay open with a comment, which is the alert. Merging to main
-# feeds the normal release flow; the A30 picks releases up at 02:00,
-# so this does not fight the phone-side auto-update.
+# passed. Two PR sources share this single workflow_run gate:
+#   - Dependabot PRs (dependabot/* branch, pull_request CI).
+#     Major updates are never auto-merged: they stay open with a
+#     comment, which is the alert.
+#   - The weekly bun update PR (deps/bun-update branch) created by
+#     dependency-update.yml, which dispatches CI explicitly because
+#     a PR created with GITHUB_TOKEN does not trigger pull_request
+#     workflows. bun update stays within the semver ranges already
+#     declared in package.json.
+# GitHub's built-in auto-merge is not used (allow_auto_merge=false).
+# The merge is pinned to the exact head SHA that CI passed on.
+# Merging to main feeds the normal release flow; the A30 picks
+# releases up at 02:00, so this does not fight the phone-side
+# auto-update.
 on:
   workflow_run:
     workflows: ["CI"]
@@ -19,15 +29,18 @@ jobs:
   merge:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      ((github.event.workflow_run.event == 'pull_request' &&
+        startsWith(github.event.workflow_run.head_branch, 'dependabot/')) ||
+       (github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.head_branch == 'deps/bun-update'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Merge patch/minor Dependabot PR, alert on major
+      - name: Merge patch/minor dependency PR, alert on major
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           REPO: ${{ github.repository }}
         run: |
           python3 - <<'PY'
@@ -37,21 +50,38 @@ jobs:
               return subprocess.run(["gh", *args], capture_output=True, text=True)
 
           branch, repo = os.environ["BRANCH"], os.environ["REPO"]
+          head_sha = os.environ["HEAD_SHA"]
           prs = json.loads(gh("pr", "list", "--repo", repo, "--head", branch,
-                              "--state", "open", "--json", "number,title,body").stdout or "[]")
+                              "--state", "open",
+                              "--json", "number,title,body,headRefOid,baseRefName").stdout or "[]")
           if not prs:
               print("no open PR for", branch); sys.exit(0)
           pr = prs[0]
-          text = pr["title"] + "\n" + (pr.get("body") or "")
-          pairs = [(tuple(map(int, b[:3])), tuple(map(int, b[3:])))
-                   for b in re.findall(r"from (\d+)\.(\d+)\.(\d+) to (\d+)\.(\d+)\.(\d+)", text)]
-          major = any(new[0] != old[0] for old, new in pairs)
-          if major or not pairs:
-              gh("pr", "comment", str(pr["number"]), "--repo", repo, "--body",
-                 "自動適用しませんでした: メジャー更新（または判定不能）のため、"
-                 "内容を確認して手動でマージしてください。CI は成功しています。")
-              print("major/unknown update left open:", pr["number"]); sys.exit(0)
-          r = gh("pr", "merge", str(pr["number"]), "--repo", repo, "--squash")
+          # Merge only the exact commit CI passed on, into main.
+          if pr.get("baseRefName") != "main" or pr.get("headRefOid") != head_sha:
+              print("PR head/base does not match the CI run; not merging:",
+                    pr["number"], pr.get("baseRefName"), pr.get("headRefOid"), head_sha)
+              sys.exit(0)
+          if branch == "deps/bun-update":
+              # Weekly bun update PR from dependency-update.yml. It only
+              # moves within semver ranges already in package.json, and
+              # CI has just passed on this exact head. Anything that is
+              # not that PR (title mismatch) is left for a human.
+              if pr["title"] != "chore(deps): bun update（週次自動更新）":
+                  print("unexpected title on deps/bun-update; left open:", pr["number"])
+                  sys.exit(0)
+          else:
+              text = pr["title"] + "\n" + (pr.get("body") or "")
+              pairs = [(tuple(map(int, b[:3])), tuple(map(int, b[3:])))
+                       for b in re.findall(r"from (\d+)\.(\d+)\.(\d+) to (\d+)\.(\d+)\.(\d+)", text)]
+              major = any(new[0] != old[0] for old, new in pairs)
+              if major or not pairs:
+                  gh("pr", "comment", str(pr["number"]), "--repo", repo, "--body",
+                     "自動適用しませんでした: メジャー更新（または判定不能）のため、"
+                     "内容を確認して手動でマージしてください。CI は成功しています。")
+                  print("major/unknown update left open:", pr["number"]); sys.exit(0)
+          r = gh("pr", "merge", str(pr["number"]), "--repo", repo, "--squash",
+                 "--match-head-commit", head_sha)
           print(r.stdout, r.stderr)
           sys.exit(r.returncode)
           PY

@@ -1,9 +1,13 @@
 name: Dependency Update
 
 # 週次で bun update を実行し、差分があれば PR を作る。
-# PR は CI が全件成功すれば自動マージ（auto-merge）され、
-# main へのマージで container.yml がイメージを再ビルドし、
-# 電話側の深夜自動更新がそのイメージを取り込む。
+# マージは Dependabot 経路と同じ workflow_run 方式に統一する:
+# このワークフローは PR 作成後に CI を明示的に dispatch し、
+# CI が全件成功したときだけ dependabot-auto-merge.yml が
+# squash マージする。GitHub 標準 auto-merge は使わない
+# （リポジトリ設定 allow_auto_merge=false と衝突するため）。
+# GITHUB_TOKEN で作った PR は pull_request イベントで CI を起動
+# しないので、workflow_dispatch による明示起動が必要である。
 on:
   schedule:
     # 月曜 04:30 JST
@@ -13,6 +17,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   bun-update:
@@ -41,12 +46,18 @@ jobs:
             週次ワークフローによる依存関係の自動更新です。
 
             - `bun update` で package.json の semver 範囲内の最新へ更新し、`bun.lock` を再生成しました
-            - CI が全件成功すれば auto-merge で自動的にマージされます
+            - CI が全件成功すれば dependabot-auto-merge（workflow_run 方式）で自動的にマージされます。CI が失敗した場合はマージされません
             - 脆弱性の検知は Security Scan（OSV / Trivy、毎週月曜）も併せて行っています
           labels: |
             dependencies
-      - name: Enable auto-merge
+      # GITHUB_TOKEN で作った PR は pull_request CI を起動しないため、
+      # CI を明示的に dispatch する。CI 全件成功後に
+      # dependabot-auto-merge.yml（workflow_run）がマージする。
+      # dispatch に失敗すればこのジョブが失敗し、PR は残る
+      # （CI 未確認のままマージされることはない）。
+      - name: Dispatch CI on the update branch
         if: steps.cpr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge "${{ steps.cpr.outputs.pull-request-number }}" --auto --squash
+          REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --repo "$REPO" --ref deps/bun-update
