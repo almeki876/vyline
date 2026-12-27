@@ -47,3 +47,56 @@ describe("logout lifecycle", () => {
     }
   });
 });
+
+describe("onLoginSuccess (subdevice connect landing)", () => {
+  test("refreshes accounts/sessions so the switcher is not empty until reload", async () => {
+    const originalAccounts = api.auth.accounts;
+    api.auth.accounts = async () => ({
+      ok: true,
+      active: ["audit-dummy-a", "audit-dummy-b"],
+      saved: ["audit-dummy-a", "audit-dummy-b"],
+      sessions: [
+        {
+          accountId: "audit-dummy-a",
+          savedAt: "2026-12-26T00:00:00.000Z",
+          hasToken: true,
+          displayName: "ダミーA",
+        },
+        {
+          accountId: "audit-dummy-b",
+          savedAt: "2026-12-26T00:00:00.000Z",
+          hasToken: true,
+          displayName: "ダミーB",
+        },
+      ],
+    });
+    // State as after opening /login unauthenticated (self-pairing entry).
+    useAuthStore.setState({
+      activeAccountId: null,
+      accounts: [],
+      saved: [],
+      sessions: [],
+      initialized: true,
+    });
+    try {
+      await useAuthStore.getState().onLoginSuccess("audit-dummy-a");
+      expect(useAuthStore.getState().accounts).toEqual(["audit-dummy-a", "audit-dummy-b"]);
+      expect(useAuthStore.getState().sessions.map((s) => s.displayName)).toEqual([
+        "ダミーA",
+        "ダミーB",
+      ]);
+      expect(useAuthStore.getState().activeAccountId).toBe("audit-dummy-a");
+    } finally {
+      api.auth.accounts = originalAccounts;
+      useAuthStore.setState({
+        activeAccountId: null,
+        accounts: [],
+        saved: [],
+        sessions: [],
+        loading: false,
+        initialized: false,
+        error: null,
+      });
+    }
+  });
+});

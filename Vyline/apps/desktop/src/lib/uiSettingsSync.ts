@@ -8,6 +8,7 @@
  */
 import type { UiSettingsSync } from "@vyline/types";
 import { api } from "../api/client.js";
+import { changeUiLanguage, UI_LANGUAGES, type UiLanguage } from "../i18n/index.js";
 import type { Settings, VyTheme } from "./store-types.js";
 
 /** 同期対象の設定キー (言語・表示まわりだけ)。 */
@@ -70,13 +71,17 @@ export function sanitizeRemoteUiSync(value: unknown): {
     const source = record.settings as Record<string, unknown>;
     const settings: Record<string, unknown> = {};
     const stringKeys = new Set(["uiLanguage", "animationMode", "chatSort"]);
+    const languageCodes = new Set<string>(UI_LANGUAGES.map((language) => language.code));
     for (const key of UI_SYNC_SETTING_KEYS) {
       const v = source[key];
-      const ok = stringKeys.has(key)
-        ? typeof v === "string"
-        : key === "fontScale"
-          ? typeof v === "number" && Number.isFinite(v)
-          : typeof v === "boolean";
+      const ok =
+        key === "uiLanguage"
+          ? typeof v === "string" && languageCodes.has(v)
+          : stringKeys.has(key)
+            ? typeof v === "string"
+            : key === "fontScale"
+              ? typeof v === "number" && Number.isFinite(v)
+              : typeof v === "boolean";
       if (ok) settings[key] = v;
     }
     if (Object.keys(settings).length > 0) result.settings = settings as UiSyncSettings;
@@ -131,7 +136,18 @@ function writeLocalUpdatedAt(mid: string, updatedAt: number): void {
  * - テーマ/同期対象設定が変わったら、少し待ってからサーバーへ保存する。
  * 失敗 (オフライン等) は静かに諦め、次の変更・MID確定時に再試行する。
  */
-export function attachUiSettingsSync<S extends SyncStoreState>(store: SyncStore<S>): () => void {
+export type UiSettingsSyncDeps = {
+  fetchAccountSettings?: (mid: string) => Promise<{ ok: boolean; settings: { ui?: unknown } }>;
+  applyLanguage?: (language: UiLanguage) => Promise<void>;
+};
+
+export function attachUiSettingsSync<S extends SyncStoreState>(
+  store: SyncStore<S>,
+  deps: UiSettingsSyncDeps = {},
+): () => void {
+  const fetchAccountSettings =
+    deps.fetchAccountSettings ?? ((mid: string) => api.settings.account(mid));
+  const applyLanguage = deps.applyLanguage ?? changeUiLanguage;
   let applyingRemote = false;
   let fetchedForMid: string | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -145,7 +161,7 @@ export function attachUiSettingsSync<S extends SyncStoreState>(store: SyncStore<
 
   const fetchRemote = async (mid: string) => {
     try {
-      const res = await api.settings.account(mid);
+      const res = await fetchAccountSettings(mid);
       if (!res.ok || currentMid() !== mid) return;
       const remote = sanitizeRemoteUiSync(res.settings.ui);
       if (!shouldApplyRemoteUiSync(readLocalUpdatedAt(mid), remote) || !remote) return;
@@ -158,6 +174,11 @@ export function attachUiSettingsSync<S extends SyncStoreState>(store: SyncStore<
         } as Partial<S>);
       } finally {
         applyingRemote = false;
+      }
+      // 言語はストアへ入れるだけでは表示が変わらない (i18next の切替が要る)。
+      // 同期で受け取った言語をその場で適用し、再読み込み待ちにしない。
+      if (remote.settings?.uiLanguage) {
+        await applyLanguage(remote.settings.uiLanguage).catch(() => undefined);
       }
       writeLocalUpdatedAt(mid, remote.updatedAt);
     } catch {

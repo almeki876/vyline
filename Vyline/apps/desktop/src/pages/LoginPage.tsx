@@ -254,8 +254,9 @@ export function LoginPage() {
       }
       localStorage.setItem("vyline:subdevice-session", result.sessionToken);
       setStoreAccountId(result.device.accountId);
-      setScreen("chat");
-      navigate("/", { replace: true });
+      // 接続前は未認証でアカウント一覧が空のため、遷移前に再取得する。
+      // これを省くと再読み込みまで「未ログイン」・空のトーク一覧になる。
+      await goLanding(result.device.accountId);
     } catch (error) {
       setSubdeviceMessage(
         error instanceof Error ? error.message : "サブデバイス接続に失敗しました。",
@@ -282,8 +283,9 @@ export function LoginPage() {
       }
       localStorage.setItem("vyline:subdevice-session", result.sessionToken);
       setStoreAccountId(result.device.accountId);
-      setScreen("chat");
-      navigate("/", { replace: true });
+      // 接続前は未認証でアカウント一覧が空のため、遷移前に再取得する。
+      // これを省くと再読み込みまで「未ログイン」・空のトーク一覧になる。
+      await goLanding(result.device.accountId);
     } catch (error) {
       setSubdeviceMessage(
         error instanceof Error ? error.message : "サブデバイス接続に失敗しました。",
