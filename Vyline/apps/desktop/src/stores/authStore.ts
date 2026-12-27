@@ -76,6 +76,10 @@ function sleep(ms: number): Promise<void> {
 
 type ActionResult = { ok: boolean; error?: string };
 
+// 切替・復元の世代。遅い先行リクエストが後から完了して最新の選択を
+// 上書きしないよう、最後に始めた操作だけが状態を確定できる。
+let activateGeneration = 0;
+
 /** バックエンドでセッションを有効化し、成功したらアカウント一覧を更新して切り替える。 */
 async function activateAccount(
   set: StoreApi<AuthState>["setState"],
@@ -84,23 +88,25 @@ async function activateAccount(
   request: () => Promise<ActionResult>,
   fallbackError: string,
 ): Promise<ActionResult> {
+  const generation = ++activateGeneration;
+  const isLatest = () => generation === activateGeneration;
   set({ loading: true, error: null });
   try {
     const res = await request();
     if (!res.ok) {
       const message = res.error ?? fallbackError;
-      set({ error: message });
+      if (isLatest()) set({ error: message });
       return { ok: false, error: message };
     }
     await get().refreshAccounts();
-    set({ activeAccountId: normalizeAccountId(accountId) });
+    if (isLatest()) set({ activeAccountId: normalizeAccountId(accountId) });
     return { ok: true };
   } catch (err) {
     const message = String(err);
-    set({ error: message });
+    if (isLatest()) set({ error: message });
     return { ok: false, error: message };
   } finally {
-    set({ loading: false });
+    if (isLatest()) set({ loading: false });
   }
 }
 

@@ -112,6 +112,28 @@ describe("attachUiSettingsSync remote apply", () => {
     }
   });
 
+  test("drops out-of-range fontScale and unknown enum values", () => {
+    const remote = sanitizeRemoteUiSync({
+      updatedAt: 1234,
+      settings: {
+        fontScale: 1000,
+        animationMode: "evil-mode",
+        chatSort: "evil-sort",
+        compactDensity: true,
+      },
+    });
+    expect(remote?.settings).toEqual({ compactDensity: true });
+    const ok = sanitizeRemoteUiSync({
+      updatedAt: 1234,
+      settings: { fontScale: 1.25, animationMode: "feather", chatSort: "unread" },
+    });
+    expect(ok?.settings).toEqual({
+      fontScale: 1.25,
+      animationMode: "feather",
+      chatSort: "unread",
+    });
+  });
+
   test("drops an unsupported synced language", () => {
     const remote = sanitizeRemoteUiSync({
       updatedAt: 1234,

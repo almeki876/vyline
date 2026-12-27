@@ -106,5 +106,39 @@ if (process.env.VYLINE_ACCOUNT_SETTINGS_TEST_CHILD !== "1") {
       });
       expect((await settings.loadAccountSettings(mid)).ui).toBeUndefined();
     });
+
+    test("far-future UI updatedAt cannot poison later legitimate updates", async () => {
+      const mid = "u00000000000000000000000000000003";
+      const now = Date.now();
+      await settings.saveAccountSettings(mid, {
+        ui: { updatedAt: now + 10 * 365 * 24 * 60 * 60 * 1000, settings: { uiLanguage: "en" } },
+      });
+      const poisoned = await settings.loadAccountSettings(mid);
+      // 未来時刻は現在付近へ丸められ、以後の正規更新を永久に弾かない。
+      expect(poisoned.ui?.updatedAt).toBeLessThanOrEqual(now + 5 * 60 * 1000);
+
+      await settings.saveAccountSettings(mid, {
+        ui: { updatedAt: now + 60 * 1000, settings: { uiLanguage: "ja" } },
+      });
+      const saved = await settings.loadAccountSettings(mid);
+      expect(saved.ui?.settings?.uiLanguage).toBe("ja");
+    });
+
+    test("corrupt settings file is preserved aside instead of silently wiped", async () => {
+      const mid = "u00000000000000000000000000000004";
+      const dir = join(process.env.VYLINE_ACCOUNT_SETTINGS_TEST_ROOT!, "accounts", mid);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(join(dir, "settings.json"), "{corrupt-json", "utf8");
+
+      const loaded = await settings.loadAccountSettings(mid);
+      expect(loaded.displayName).toBe("");
+      await settings.saveAccountSettings(mid, { displayName: "Recovered" });
+
+      const entries = await fs.readdir(dir);
+      const preserved = entries.filter((name) => name.startsWith("settings.json.corrupt-"));
+      expect(preserved.length).toBe(1);
+      expect(await fs.readFile(join(dir, preserved[0]!), "utf8")).toBe("{corrupt-json");
+      expect((await settings.loadAccountSettings(mid)).displayName).toBe("Recovered");
+    });
   });
 }

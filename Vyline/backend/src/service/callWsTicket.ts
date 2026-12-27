@@ -18,6 +18,8 @@ interface TicketRecord {
 }
 
 const TICKET_TTL_MS = 60_000;
+// 発行 flooding でメモリが無制限に増えないよう保持上限を置く (古い順に失効)。
+const MAX_TICKETS = 256;
 const tickets = new Map<string, TicketRecord>();
 
 function pruneExpired(now: number): void {
@@ -33,6 +35,11 @@ export function issueCallWsTicket(input: {
 }): { ticket: string; expiresInSeconds: number } {
   const now = Date.now();
   pruneExpired(now);
+  while (tickets.size >= MAX_TICKETS) {
+    const oldest = tickets.keys().next().value;
+    if (oldest === undefined) break;
+    tickets.delete(oldest);
+  }
   const ticket = crypto.randomUUID();
   tickets.set(ticket, {
     accountId: input.accountId,

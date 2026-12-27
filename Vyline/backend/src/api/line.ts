@@ -364,7 +364,11 @@ lineRouter.get("/:accountId/events/stream", (c) => {
       while (!closed && !stream.aborted) {
         await stream.sleep(EVENTS_STREAM_HEARTBEAT_MS);
         if (closed || stream.aborted) break;
-        if (lanRemote && !(await getSubdeviceSession(lanBearer, lanInstallationId))) break;
+        if (lanRemote) {
+          const device = await getSubdeviceSession(lanBearer, lanInstallationId);
+          // ブロック/削除だけでなく、許可アカウントから外された場合も通知を止める。
+          if (!device || !device.accountIds.includes(accountId)) break;
+        }
         await stream.writeSSE({
           event: "heartbeat",
           data: JSON.stringify({ seq: talkEventBufferSeq(accountId) }),

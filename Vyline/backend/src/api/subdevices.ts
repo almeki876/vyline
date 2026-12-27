@@ -150,16 +150,17 @@ async function listSelfPairingAccounts(): Promise<SelfPairingAccount[]> {
 }
 
 subdeviceRouter.post("/self-pairing", async (c) => {
+  // 形式不正で単回証明 (jti) と回数予算を消費しないよう、先に形式だけ弾く。
+  const deviceId = installationId(c);
+  if (!isValidInstallationId(deviceId)) {
+    return c.json({ ok: false, error: "valid device installation ID required" }, 400);
+  }
   const assertion = await verifyGateAssertion(
     c.req.header(GATE_ASSERTION_HEADER),
     c.req.header("cf-access-jwt-assertion"),
   );
   if (!assertion) {
     return c.json({ ok: false, error: "gate assertion required" }, 403);
-  }
-  const deviceId = installationId(c);
-  if (!isValidInstallationId(deviceId)) {
-    return c.json({ ok: false, error: "valid device installation ID required" }, 400);
   }
   const body = await c.req
     .json<{

@@ -222,6 +222,11 @@ async function requireLocalOnLan(c: Context, next: () => Promise<void>) {
 }
 
 app.use("/metrics", requireLocalOnLan);
+app.use("/openapi.yaml", requireLocalOnLan);
+app.use("/openapi.json", requireLocalOnLan);
+app.use("/openapi/*", requireLocalOnLan);
+app.use("/docs", requireLocalOnLan);
+app.use("/swagger", requireLocalOnLan);
 app.use("/api/line/:accountId/proxy", requireLocalOnLan);
 app.use("/api/tailscale/*", requireLocalOnLan);
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonAtomic } from "./safeFile.js";
 import { getDataDir } from "./dataDir.js";
@@ -123,6 +123,8 @@ async function load(): Promise<State> {
           pairings: (loaded.pairings ?? []).map(migratePairing),
         });
       } catch {
+        // 破損レジストリを空で上書きして全端末登録を消さない。退避してから続ける。
+        await rename(FILE, `${FILE}.corrupt-${Date.now()}`).catch(() => undefined);
         return (cache = { devices: [], pairings: [] });
       }
     })();

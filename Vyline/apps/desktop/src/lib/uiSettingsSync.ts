@@ -70,17 +70,20 @@ export function sanitizeRemoteUiSync(value: unknown): {
   ) {
     const source = record.settings as Record<string, unknown>;
     const settings: Record<string, unknown> = {};
-    const stringKeys = new Set(["uiLanguage", "animationMode", "chatSort"]);
+    const enumValues: Record<string, ReadonlySet<string>> = {
+      animationMode: new Set(["vyline", "feather", "none"]),
+      chatSort: new Set(["recent", "unread", "custom"]),
+    };
     const languageCodes = new Set<string>(UI_LANGUAGES.map((language) => language.code));
     for (const key of UI_SYNC_SETTING_KEYS) {
       const v = source[key];
       const ok =
         key === "uiLanguage"
           ? typeof v === "string" && languageCodes.has(v)
-          : stringKeys.has(key)
-            ? typeof v === "string"
+          : enumValues[key]
+            ? typeof v === "string" && enumValues[key].has(v)
             : key === "fontScale"
-              ? typeof v === "number" && Number.isFinite(v)
+              ? typeof v === "number" && Number.isFinite(v) && v >= 0.85 && v <= 1.25
               : typeof v === "boolean";
       if (ok) settings[key] = v;
     }
