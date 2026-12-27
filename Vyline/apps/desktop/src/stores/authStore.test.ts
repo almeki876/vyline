@@ -105,11 +105,11 @@ describe("switchAccount race", () => {
   test("a slow earlier switch does not overwrite the latest switch", async () => {
     const originalSwitch = api.auth.switch_;
     const originalAccounts = api.auth.accounts;
-    let releaseA: (() => void) | null = null;
+    const gate: { release: (() => void) | null } = { release: null };
     api.auth.switch_ = async (accountId) => {
       if (accountId === "account-a") {
         await new Promise<void>((resolve) => {
-          releaseA = resolve;
+          gate.release = resolve;
         });
       }
       return { ok: true, accountId };
@@ -125,7 +125,7 @@ describe("switchAccount race", () => {
       const slowA = useAuthStore.getState().switchAccount("account-a");
       await useAuthStore.getState().switchAccount("account-b");
       expect(useAuthStore.getState().activeAccountId).toBe("account-b");
-      releaseA?.();
+      gate.release?.();
       await slowA;
       // 先に始めた切替が後から完了しても、最新の選択を上書きしない。
       expect(useAuthStore.getState().activeAccountId).toBe("account-b");
