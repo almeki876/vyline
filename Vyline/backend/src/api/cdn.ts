@@ -43,7 +43,8 @@ cdnRouter.get("/line", async (c) => {
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "public, max-age=604800, immutable",
+        "Cache-Control": "private, max-age=604800, immutable",
+        "X-Content-Type-Options": "nosniff",
         "X-Vyline-Cdn-Cache": fromCache ? "HIT" : "MISS",
       },
     });
@@ -55,7 +56,8 @@ cdnRouter.get("/line", async (c) => {
         status: 200,
         headers: {
           "Content-Type": "image/png",
-          "Cache-Control": "public, max-age=604800, immutable",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
           "X-Vyline-Cdn-Cache": "MISS-404",
         },
       });

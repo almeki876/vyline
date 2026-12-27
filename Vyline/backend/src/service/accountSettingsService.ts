@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import type { AccountSettings, LogLevel, UiSettingsSync } from "@vyline/types";
 import { safePathComponent, writeJsonAtomic } from "../storage/safeFile.js";
@@ -43,6 +43,8 @@ function pathFor(mid: string): string {
 }
 
 const UI_SYNC_MAX_BYTES = 64 * 1024;
+// 未来時刻をそのまま保存すると、以後の正規更新がすべて「古い」として
+// 弾かれ同期が永久に止まる。サーバー現在時刻へ丸めて汚染を防ぐ。
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -58,7 +60,9 @@ export function sanitizeUiSettingsSync(value: unknown): UiSettingsSync | undefin
   if (typeof updatedAt !== "number" || !Number.isFinite(updatedAt) || updatedAt <= 0) {
     return undefined;
   }
-  const ui: UiSettingsSync = { updatedAt: Math.floor(updatedAt) };
+  const ui: UiSettingsSync = {
+    updatedAt: Math.min(Math.floor(updatedAt), Date.now()),
+  };
   if (isPlainObject(value.theme)) ui.theme = value.theme;
   if (isPlainObject(value.settings)) ui.settings = value.settings;
   if (!ui.theme && !ui.settings) return undefined;
@@ -92,6 +96,8 @@ export async function loadAccountSettings(mid: string): Promise<AccountSettings>
   try {
     return migrate(JSON.parse(await readFile(path, "utf8")) as Partial<AccountSettings>);
   } catch {
+    // 破損ファイルを既定値で上書きして証拠ごと消さない。退避してから既定値で続ける。
+    await rename(path, `${path}.corrupt-${Date.now()}`).catch(() => undefined);
     return defaultAccountSettings();
   }
 }
@@ -103,9 +109,10 @@ async function saveAccountSettingsUnlocked(
   const current = await loadAccountSettings(mid);
   const next = migrate({ ...current, ...patch });
   // UI同期の競合解決: 最終更新時刻が古い (または不正な) 更新では
+  // 同時刻は到着順を優先する (丸め・同時編集で正規更新を落とさない)。
   // 既存のUI設定を上書きしない。他フィールドの部分マージは従来どおり。
   const incomingUi = sanitizeUiSettingsSync(patch.ui);
-  if (!incomingUi || (current.ui && incomingUi.updatedAt <= current.ui.updatedAt)) {
+  if (!incomingUi || (current.ui && incomingUi.updatedAt < current.ui.updatedAt)) {
     next.ui = current.ui;
   }
   await writeJsonAtomic(pathFor(mid), next);

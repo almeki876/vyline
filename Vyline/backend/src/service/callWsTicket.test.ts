@@ -39,6 +39,27 @@ describe("callWsTicket", () => {
     ).toBe(false);
   });
 
+  test("ticket store is bounded under issuance flooding", () => {
+    const issued = Array.from({ length: 300 }, (_, i) =>
+      issueCallWsTicket({ accountId: "acc1", sessionId: `sess-${i}`, media: "audio" }),
+    );
+    // 上限を超えた分は古いものから失効し、メモリが無制限に増えない。
+    expect(
+      consumeCallWsTicket(issued[0]!.ticket, {
+        accountId: "acc1",
+        sessionId: "sess-0",
+        media: "audio",
+      }),
+    ).toBe(false);
+    expect(
+      consumeCallWsTicket(issued[299]!.ticket, {
+        accountId: "acc1",
+        sessionId: "sess-299",
+        media: "audio",
+      }),
+    ).toBe(true);
+  });
+
   test("unknown ticket is rejected", () => {
     expect(
       consumeCallWsTicket("no-such-ticket", {

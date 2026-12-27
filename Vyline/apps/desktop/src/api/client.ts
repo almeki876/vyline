@@ -153,9 +153,11 @@ export function ensureSubdeviceAuthCookies(): void {
   // 同一ホストの他サービスへ漏れる面を最小化する。LAN は平文 HTTP のため Secure は付けられない
   // （付けるとブラウザが cookie を拒否する）。
   const write = (name: string, value: string | null) => {
+    const secure =
+      typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
     document.cookie = value
-      ? `${name}=${encodeURIComponent(value)}; path=/api/line/; SameSite=Lax`
-      : `${name}=; path=/api/line/; Max-Age=0`;
+      ? `${name}=${encodeURIComponent(value)}; path=/api/line/; SameSite=Lax${secure}`
+      : `${name}=; path=/api/line/; Max-Age=0${secure}`;
   };
   write("vyline-sd-token", sessionToken);
   write("vyline-sd-installation", installationId);
