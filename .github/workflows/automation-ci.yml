@@ -1,0 +1,29 @@
+name: automation-ci
+
+# Mechanical checks for the Dependabot auto-merge script. The script
+# decides what gets merged without a human, so its version parsing and
+# downstream-dispatch decisions are unit-tested here before merge.
+on:
+  pull_request:
+    paths:
+      - ".github/scripts/**"
+      - ".github/workflows/automation-ci.yml"
+      - ".github/workflows/dependabot-auto-merge.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/scripts/**"
+      - ".github/workflows/automation-ci.yml"
+      - ".github/workflows/dependabot-auto-merge.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge-script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Auto-merge decision tests
+        run: python3 -m unittest discover -s .github/scripts -v
