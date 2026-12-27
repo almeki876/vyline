@@ -82,16 +82,8 @@ jobs:
       - run: bash installer/linux-package-smoke.test.sh
 
   macos-package:
-    name: macOS package (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    name: macOS package
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,22 +92,22 @@ jobs:
         with:
           bun-version: "1.4.0"
       - run: bun install --frozen-lockfile
-      - run: bun run package:mac
+      - name: Build macOS arm64 package
+        run: bun run package:mac
         env:
-          VYLINE_MACOS_ARCH: ${{ matrix.arch }}
+          VYLINE_MACOS_ARCH: arm64
       - name: Smoke test the packaged macOS app
-        if: matrix.arch == 'arm64'
         env:
           VYLINE_SMOKE_HOME: ${{ runner.temp }}/vyline-smoke
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          package="dist/macos/Vyline-macos-${{ matrix.arch }}-${version}"
+          package="dist/macos/Vyline-macos-arm64-${version}"
           archive="${package}.zip"
           unpacked="$RUNNER_TEMP/vyline-macos-unpacked"
           mkdir -p "$unpacked"
           ditto -x -k "$archive" "$unpacked"
-          app="$unpacked/Vyline-macos-${{ matrix.arch }}-${version}/Vyline.app"
+          app="$unpacked/Vyline-macos-arm64-${version}/Vyline.app"
           codesign --verify --strict --deep "$app"
           executable="$app/Contents/MacOS/Vyline"
           test -x "$executable"
@@ -187,14 +179,17 @@ jobs:
           launcher_pid=""
           backend_pid=""
 
+      - name: Build macOS x64 package (cross-build)
+        run: bun run package:mac
+        env:
+          VYLINE_MACOS_ARCH: x64
       - name: Verify the cross-built macOS x64 package
-        if: matrix.arch == 'x64'
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
           package="dist/macos/Vyline-macos-x64-${version}"
           archive="${package}.zip"
-          unpacked="$RUNNER_TEMP/vyline-macos-unpacked"
+          unpacked="$RUNNER_TEMP/vyline-macos-unpacked-x64"
           mkdir -p "$unpacked"
           ditto -x -k "$archive" "$unpacked"
           app="$unpacked/Vyline-macos-x64-${version}/Vyline.app"
@@ -205,6 +200,17 @@ jobs:
           backend="$app/Contents/Resources/VylineBackend"
           test -x "$backend"
           lipo -archs "$backend" | grep -qw x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          if-no-files-found: error
+          path: dist/macos/Vyline-macos-arm64-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-x64
+          if-no-files-found: error
+          path: dist/macos/Vyline-macos-x64-*.zip
+
   docker-build:
     name: Docker build + runtime smoke (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
