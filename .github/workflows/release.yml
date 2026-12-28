@@ -109,36 +109,141 @@ jobs:
   macos:
     if: github.event_name == 'push'
     needs: quality
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15-intel
-            artifact: macos-arm64
-            arch: arm64
-          - runner: macos-15-intel
-            artifact: macos-x64
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: "1.4.0" }
       - run: bun install --frozen-lockfile
-      - run: bun run package:mac
+      - name: Build macOS arm64 package
+        run: bun run package:mac
         env:
-          VYLINE_MACOS_ARCH: ${{ matrix.arch }}
-      - name: Verify versioned macOS archive
+          VYLINE_MACOS_ARCH: arm64
+      - name: Verify versioned macOS arm64 archive
         shell: bash
         run: |
           version=$(node -p "require('./package.json').version")
-          test -f "dist/macos/Vyline-macos-${{ matrix.arch }}-${version}.zip"
+          test -f "dist/macos/Vyline-macos-arm64-${version}.zip"
+      - name: Smoke test the packaged macOS app
+        env:
+          VYLINE_SMOKE_HOME: ${{ runner.temp }}/vyline-smoke
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          package="dist/macos/Vyline-macos-arm64-${version}"
+          archive="${package}.zip"
+          unpacked="$RUNNER_TEMP/vyline-macos-unpacked"
+          mkdir -p "$unpacked"
+          ditto -x -k "$archive" "$unpacked"
+          app="$unpacked/Vyline-macos-arm64-${version}/Vyline.app"
+          codesign --verify --strict --deep "$app"
+          executable="$app/Contents/MacOS/Vyline"
+          test -x "$executable"
+          mkdir -p "$VYLINE_SMOKE_HOME"
+          resources="$app/Contents/Resources"
+          backend="$resources/VylineBackend"
+          backend_pid=""
+          launcher_pid=""
+          cleanup() {
+            for pid in "$launcher_pid" "$backend_pid"; do
+              if [ -n "$pid" ]; then
+                children="$(pgrep -P "$pid" || true)"
+                if [ -n "$children" ]; then kill $children 2>/dev/null || true; fi
+                kill "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+              fi
+            done
+          }
+          trap cleanup EXIT
+          backend_url="http://127.0.0.1:18766"
+          PORT=18766 VYLINE_HOST=127.0.0.1 \
+            VYLINE_CORS_ORIGIN="$backend_url" VYLINE_STATIC_DIR="$resources/web" \
+            VYLINE_OPENAPI_PATH="$resources/openapi.yaml" \
+            VYLINE_DESKTOP_PROFILE_FALLBACK="$resources/data/desktop-profile.fallback.json" \
+            VYLINE_DATA_DIR="$VYLINE_SMOKE_HOME/data" \
+            VYLINE_STORAGE_DIR="$VYLINE_SMOKE_HOME/storage" \
+            VYLINE_LOG_DIR="$VYLINE_SMOKE_HOME/data/logs" \
+            "$backend" &
+          backend_pid=$!
+          for attempt in {1..30}; do
+            if curl --fail --silent "$backend_url/healthz" >/dev/null; then break; fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              wait "$backend_pid" || true
+              echo "Bundled macOS backend exited before becoming healthy"
+              exit 1
+            fi
+            sleep 1
+          done
+          curl --fail --silent "$backend_url/healthz" | grep -q '"status":"ready"'
+          curl --fail --silent "$backend_url/" | grep -q '/assets/'
+          kill "$backend_pid"
+          wait "$backend_pid" 2>/dev/null || true
+          backend_pid=""
+
+          open -n -a "$app" --env "VYLINE_LAUNCHER_DATA_ROOT=$VYLINE_SMOKE_HOME" \
+            --env VYLINE_LAUNCHER_NO_BROWSER=1
+          launcher_pid=$(pgrep -x Vyline)
+          url="http://127.0.0.1:18765"
+          for attempt in {1..30}; do
+            if curl --fail --silent "$url/healthz" >/dev/null; then break; fi
+            if ! kill -0 "$launcher_pid" 2>/dev/null; then
+              echo "Vyline.app launcher exited before the backend became healthy"
+              exit 1
+            fi
+            sleep 1
+          done
+          curl --fail --silent "$url/healthz" | grep -q '"status":"ready"'
+          curl --fail --silent "$url/" | grep -q '/assets/'
+          swift -e 'import AppKit; guard let app = NSRunningApplication(processIdentifier: Int32(CommandLine.arguments[1])!), app.isFinishedLaunching, app.activationPolicy == .regular else { fatalError("Native launcher has not completed launch") }' "$launcher_pid"
+          backend_pid=$(pgrep -P "$launcher_pid" -x VylineBackend)
+          kill -TERM "$launcher_pid"
+          for attempt in {1..10}; do
+            if ! kill -0 "$launcher_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          ! kill -0 "$launcher_pid" 2>/dev/null
+          ! kill -0 "$backend_pid" 2>/dev/null
+          wait "$launcher_pid" 2>/dev/null || true
+          launcher_pid=""
+          backend_pid=""
+
+      - name: Build macOS x64 package (cross-build)
+        run: bun run package:mac
+        env:
+          VYLINE_MACOS_ARCH: x64
+      - name: Verify versioned macOS x64 archive
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test -f "dist/macos/Vyline-macos-x64-${version}.zip"
+      - name: Verify the cross-built macOS x64 package
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          package="dist/macos/Vyline-macos-x64-${version}"
+          archive="${package}.zip"
+          unpacked="$RUNNER_TEMP/vyline-macos-unpacked-x64"
+          mkdir -p "$unpacked"
+          ditto -x -k "$archive" "$unpacked"
+          app="$unpacked/Vyline-macos-x64-${version}/Vyline.app"
+          codesign --verify --strict --deep "$app"
+          executable="$app/Contents/MacOS/Vyline"
+          test -x "$executable"
+          lipo -archs "$executable" | grep -qw x86_64
+          backend="$app/Contents/Resources/VylineBackend"
+          test -x "$backend"
+          lipo -archs "$backend" | grep -qw x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: macos-arm64
           if-no-files-found: error
-          path: dist/macos/Vyline-macos-${{ matrix.arch }}-*.zip
+          path: dist/macos/Vyline-macos-arm64-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-x64
+          if-no-files-found: error
+          path: dist/macos/Vyline-macos-x64-*.zip
 
   docker:
     if: github.event_name == 'push'
